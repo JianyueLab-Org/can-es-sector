@@ -1025,6 +1025,12 @@ class Builder:
                     out.append(l)
         return list(dict.fromkeys(out))
 
+    # An ASR, and its copy in Data/Reset: reset.bat puts the copies back where EuroScope saved over them
+    # (the release has no tools/ to build them again)
+    def write_reset(self, fir, kind, fn, text):
+        write(self.out / fir / kind / fn, text)
+        write(self.out / "Data" / "Reset" / fir / kind / fn, text)
+
     def write_asr_prf(self, sec):
         fir = sec.fir
         groups = {"ACC": [], "APP": collections.defaultdict(list), "TWR": collections.defaultdict(list)}
@@ -1043,8 +1049,8 @@ class Builder:
                              f"PLUGIN:JurinasSector:JurinasLayers:{' '.join(layer_id(m) for m in layers)}",
                              "PLUGIN:JurinasSector:JurinasGround:1"]
                     fn = f"{icao}_GND.asr"
-                    write(self.out / fir / "TWR" / fn, asr_text(fn, lines, center, rng, ground=icao,
-                                                                elev=self.nav.airports.get(icao, {}).get("elev", "0")))
+                    self.write_reset(fir, "TWR", fn, asr_text(fn, lines, center, rng, ground=icao,
+                                                              elev=self.nav.airports.get(icao, {}).get("elev", "0")))
                     groups["TWR"][icao].append(fn)
                 else:
                     # the map is drawn by JurinasSector: the ASR names the FIR and the layers to open
@@ -1059,7 +1065,7 @@ class Builder:
                     fn = f"{p.get('Name')}.asr"
                     cs = p.get("Name")
                     kind = "ACC" if cs.endswith(("_CTR", "_FSS")) else "APP" if cs.endswith(("_APP", "_DEP")) else "TWR"
-                    write(self.out / fir / kind / fn, asr_text(fn, lines, center, rng))
+                    self.write_reset(fir, kind, fn, asr_text(fn, lines, center, rng))
                     if kind == "ACC":
                         groups["ACC"].append(fn)
                     else:
@@ -1085,6 +1091,7 @@ class Builder:
         olds = [f, self.out / fir / f"{fir}_ACC.prf", self.out / fir / "ACC" / f"{fir}_ACC.prf"]
         old = next((t for t in map(read_old, olds) if t), "")
         write(f, prf_text(fir, list(dict.fromkeys(keys)), twr=True, old=old))
+        write(self.out / "Data" / "Reset" / fir / f.name, prf_text(fir, list(dict.fromkeys(keys)), twr=True))
         for p in list((self.out / fir).glob("*.prf")) + list((self.out / fir).glob("*/*.prf")):
             if p != f:
                 p.unlink()

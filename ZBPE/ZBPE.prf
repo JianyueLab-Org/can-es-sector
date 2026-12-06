@@ -45,8 +45,6 @@ ASRFastKeys	7	\ACC\ZBAA_S_CTR.asr
 ASRFastKeys	8	\ACC\ZBAA_W_CTR.asr
 ASRFastKeys	9	\ACC\ZBHH_CTR.asr
 RecentFiles	Recent1	\ACC\ZBAA_CTR.asr
-LastSession	tovatsim	1
 LastSession	callsign	ZBAA_CTR
 LastSession	facility	6
-LastSession	atis_freq4	118000
-LastSession	atis_freq3	118000
+LastSession	tovatsim	1

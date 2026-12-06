@@ -45,7 +45,6 @@ ASRFastKeys	7	\ACC\ZSSS_S_CTR.asr
 ASRFastKeys	8	\ACC\ZSSS_W_CTR.asr
 ASRFastKeys	9	\ACC\ZSAM_CTR.asr
 RecentFiles	Recent1	\ACC\ZSSS_CTR.asr
-LastSession	tovatsim	1
-LastSession	callsign	ZSAM_CTR
+LastSession	callsign	ZSSS_CTR
 LastSession	facility	6
-LastSession	atis_freq4	118000
+LastSession	tovatsim	1

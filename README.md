@@ -122,7 +122,7 @@ TopSky、Ground Radar、RDF 的 DLL 和数据文件、ICAO 表、机型性能表
 - EuroScope 只有三行 INFO（ATIS2–4），vatSys ControllerInfo 的第三行起合成一行，用 ` | ` 隔开。
 - ZGNN_DEL 在公开席位表里没有频率，只进了呼号列表，没进 ESE。
 - Profile 的可见范围按席位类型给默认值（区调 600、进近 150、塔台 50、地面 20 NM）。
-- 重新生成时，prf 里 EuroScope 自己保存的内容（`LastSession`、ATIS、最近文件等）会保留。想全部清掉、回到生成时的样子，关掉 EuroScope 后双击根目录的 `reset.bat`（等于 `build_es.py --clean`：不保留 prf 里保存的会话、ATIS、最近文件，并删掉各区的 `.rwy` 跑道选择）。
+- 重新生成时，prf 里 EuroScope 自己保存的内容（`LastSession`、ATIS、最近文件等）会保留。想全部清掉、回到生成时的样子，关掉 EuroScope 后双击根目录的 `reset.bat`（等于 `build_es.py --clean`：不保留 prf 里保存的会话、ATIS、最近文件，并删掉各区的 `.rwy` 跑道选择）。发布的压缩包里没有 `tools/`，这时 `reset.bat` 改为把 `Data\Reset` 里生成时的 prf 和 ASR 原样拷回去，不需要 Python。
 - 生成脚本在 EuroScope 开着时直接退出：ES 占着插件 DLL，关闭时还会把 prf 写回去。
 
 ## 重新生成

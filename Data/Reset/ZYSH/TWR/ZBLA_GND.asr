@@ -1,0 +1,25 @@
+DisplayTypeName:Ground Radar display
+DisplayTypeNeedRadarContent:0
+DisplayTypeGeoReferenced:1
+SECTORFILE:
+SECTORTITLE:
+SHOWC:1
+SHOWSB:0
+BELOW:0
+ABOVE:0
+LEADER:-1
+SHOWLEADER:0
+TURNLEADER:0
+HISTORY_DOTS:0
+SIMULATION_MODE:4
+DISABLEPANNING:0
+DISABLEZOOMING:0
+DisplayRotation:0
+TAGFAMILY:jurinas-sector
+PLUGIN:JurinasSector:JurinasFir:ZYSH
+PLUGIN:JurinasSector:JurinasLayers:e2f9f0a7
+PLUGIN:JurinasSector:JurinasGround:1
+WINDOWAREA:49.172778:119.777036:49.239444:119.879075
+PLUGIN:Ground Radar plugin:AirportElevation:2164
+PLUGIN:Ground Radar plugin:AirportRadius:3
+PLUGIN:Ground Radar plugin:GroundMode:ZBLA
