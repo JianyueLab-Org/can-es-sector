@@ -1,0 +1,1694 @@
+"""Build jurinas-sector (EuroScope, VATSIM) from the vatSys sector.
+
+Sources (paths overridable on the command line):
+  --vatsys   G:/vatSys/my-sector                 vatSys profiles (maps, positions, labels, colours)
+  --navdata  Documents/vatSys Files/NavData      public NavData 2612: resolves names to coordinates
+  --ground   Downloads/ground.json               preferred ground layout (airports it covers)
+  --style    Downloads/style.json                ground colours
+
+Output (into --out, default: repository root):
+  Data/Settings/Tag.txt, Symbology.txt, Profile.txt
+  Data/Plugins/TopSky/TopSkySettings.txt, TopSkyAirspace.txt
+  Data/Plugins/GRplugin/GRpluginSettings.txt, GRpluginStands.txt
+  Data/Plugins/JurinasSector/ground.txt, sectors.txt, handover.txt, procs.txt   (read by JurinasSector.dll)
+  <FIR>/<FIR>.sct, <FIR>.ese and every prf; <FIR>/ACC, APP, TWR: the ASRs of that seat type
+
+Not ported on purpose: vatSys plugins (the live ownership display is rewritten in JurinasSector).
+"""
+import argparse
+import subprocess
+import sys
+import shutil
+import collections
+import hashlib
+import json
+import math
+import os
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+HOME = Path(os.path.expanduser("~"))
+HERE = Path(__file__).resolve().parent
+ENC = "gbk"  # EuroScope reads sector files in the Windows ANSI code page
+
+FIRS = ["ZBPE", "ZGZU", "ZHWH", "ZJSA", "ZLHW", "ZPKM", "ZSHA", "ZWUQ", "ZYSH"]
+TAG_FAMILY = "jurinas-sector"
+BOX = (0.0, 60.0, 60.0, 150.0)  # NavData entries kept: lat min/max, lon min/max
+
+
+# ---------------------------------------------------------------- helpers
+def dms(v, pos, neg, width):
+    h = pos if v >= 0 else neg
+    v = abs(v)
+    d = int(v)
+    m = int((v - d) * 60)
+    s = round(((v - d) * 60 - m) * 60, 3)
+    if s >= 60:
+        s -= 60
+        m += 1
+    if m >= 60:
+        m -= 60
+        d += 1
+    return f"{h}{d:0{width}d}.{m:02d}.{s:06.3f}"
+
+
+def ll(p):
+    return f"{dms(p[0], 'N', 'S', 3)} {dms(p[1], 'E', 'W', 3)}"
+
+
+def ll_colon(p):
+    return f"{dms(p[0], 'N', 'S', 3)}:{dms(p[1], 'E', 'W', 3)}"
+
+
+COORD = re.compile(r"^([+-])(\d+(?:\.\d+)?)([+-])(\d+(?:\.\d+)?)$")
+
+
+def parse_coord(s):
+    """vatSys '+400621.000+1131747.624' (DMS) or '+40.0725+116.5975' (decimal)."""
+    m = COORD.match(s.strip())
+    if not m:
+        return None
+
+    def part(sign, txt, degdigits):
+        ip = txt.split(".")[0]
+        if len(ip) > degdigits:  # DDMMSS[.sss]
+            frac = txt[len(ip):]
+            ip = ip.rjust(degdigits + 4, "0")
+            d, mi, se = int(ip[:-4]), int(ip[-4:-2]), float(ip[-2:] + frac)
+            v = d + mi / 60 + se / 3600
+        else:
+            v = float(txt)
+        return -v if sign == "-" else v
+
+    return (part(m.group(1), m.group(2), 2), part(m.group(3), m.group(4), 3))
+
+
+def dist_km(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 12742 * math.asin(min(1, math.sqrt(h)))
+
+
+def bearing(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    y = math.sin(lo2 - lo1) * math.cos(la2)
+    x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(lo2 - lo1)
+    return math.degrees(math.atan2(y, x)) % 360
+
+
+def es_colour(rgb):
+    r, g, b = rgb[:3]
+    return r + g * 256 + b * 65536
+
+
+def blend(rgba, bg=(19, 21, 23)):
+    if len(rgba) < 4:
+        return tuple(rgba[:3])
+    a = rgba[3] / 255
+    return tuple(round(c * a + k * (1 - a)) for c, k in zip(rgba[:3], bg))
+
+
+def ident(s):
+    return re.sub(r"[^A-Za-z0-9_]", "_", s)
+
+
+def clean_text(s):
+    return s.replace(":", " ").replace("\\", "/").strip()
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode(ENC, errors="replace").replace(b"\n", b"\r\n"))
+
+
+# ---------------------------------------------------------------- NavData
+class NavData:
+    def __init__(self, root: Path):
+        self.root = root
+        self.points = collections.defaultdict(list)  # name -> [(lat, lon, kind, freq)]
+        self.airports = {}
+        self.airways = collections.defaultdict(list)  # name -> [chain [(fix, lat, lon)]]
+        self._load()
+
+    @staticmethod
+    def inbox(lat, lon):
+        return BOX[0] <= lat <= BOX[1] and BOX[2] <= lon <= BOX[3]
+
+    def _load(self):
+        for line in open(self.root / "navs.txt", encoding="utf-8", errors="replace"):
+            f = line.split()
+            if len(f) < 6:
+                continue
+            try:
+                lat, lon = float(f[2]), float(f[3])
+            except ValueError:
+                continue
+            if self.inbox(lat, lon):
+                self.points[f[0]].append((lat, lon, f[4], f[5]))
+        for line in open(self.root / "ints.txt", encoding="utf-8", errors="replace"):
+            f = line.split()
+            if len(f) < 4:
+                continue
+            try:
+                lat, lon = float(f[2]), float(f[3])
+            except ValueError:
+                continue
+            if self.inbox(lat, lon):
+                self.points[f[0]].append((lat, lon, "FIX", ""))
+        for line in open(self.root / "apts.txt", encoding="utf-8", errors="replace"):
+            f = line.split()
+            if len(f) < 5:
+                continue
+            try:
+                lat, lon = float(f[3]), float(f[4])
+            except ValueError:
+                continue
+            if not self.inbox(lat, lon):
+                continue
+            rwys = []
+            for r in f[5:]:
+                p = r.split("_")
+                if len(p) >= 5:
+                    try:
+                        rwys.append((p[0], float(p[2]), float(p[3]), int(p[4]), p[5] if len(p) > 5 else "---"))
+                    except ValueError:
+                        pass
+            self.airports[f[0]] = dict(name=f[1].replace("_", " ").title(), elev=f[2], pos=(lat, lon), rwys=rwys)
+        prev = None
+        for line in open(self.root / "awys.txt", encoding="utf-8", errors="replace"):
+            f = line.split()
+            if len(f) < 5:
+                continue
+            name, seq = f[0], int(f[1])
+            lat, lon = float(f[3]), float(f[4])
+            if prev is None or prev[0] != name or seq <= prev[1]:
+                self.airways[name].append([])
+            self.airways[name][-1].append((f[2], lat, lon))
+            prev = (name, seq)
+
+    def resolve(self, name, ref, maxkm=900):
+        cands = self.points.get(name)
+        if not cands:
+            if name in self.airports:
+                p = self.airports[name]["pos"]
+                return (p[0], p[1], "APT", "")
+            return None
+        best = min(cands, key=lambda c: dist_km(ref, c))
+        return best if dist_km(ref, best) <= maxkm else None
+
+    def airway_segment(self, a, awy, b, ref):
+        best = None
+        for chain in self.airways.get(awy, []):
+            names = [c[0] for c in chain]
+            if a in names and b in names:
+                i, j = names.index(a), names.index(b)
+                seg = chain[min(i, j):max(i, j) + 1]
+                d = dist_km(ref, (seg[0][1], seg[0][2]))
+                if best is None or d < best[0]:
+                    best = (d, seg)
+        return best[1] if best else None
+
+    def procs(self, fname, icao):
+        """{proc: {'rwys': [...], 'legs': [(fix, rwy, lat, lon)]}} for one airport."""
+        out, cur = {}, False
+        for line in open(self.root / fname, encoding="utf-8", errors="replace"):
+            if line.startswith("["):
+                if cur:
+                    break
+                cur = line.strip() == f"[{icao}]"
+                continue
+            if not cur or not line.strip():
+                continue
+            f = line.split()
+            if f[0] == "T" and len(f) >= 3:
+                out.setdefault(f[1], {"rwys": [], "legs": []})["rwys"] = f[3].split(",") if len(f) > 3 else []
+            elif len(f) >= 6 and f[0] in out:
+                try:
+                    lat, lon = float(f[-3]), float(f[-2])
+                except ValueError:
+                    try:
+                        lat, lon = float(f[-2]), float(f[-1])
+                    except ValueError:
+                        continue
+                out[f[0]]["legs"].append((f[1], f[3], lat, lon))
+        return out
+
+
+# ---------------------------------------------------------------- sector model
+class Sector:
+    """Everything that goes into one FIR's .sct/.ese plus the ASR lines per vatSys map."""
+
+    def __init__(self, fir):
+        self.fir = fir
+        self.colours = {}  # define name -> es colour
+        self.vors, self.ndbs, self.fixes = {}, {}, {}
+        self.airports, self.runways = {}, []
+        self.artcc = collections.defaultdict(list)  # section -> [(name, a, b)]
+        self.airways = {"HIGH": collections.defaultdict(list), "LOW": collections.defaultdict(list)}
+        self.sids, self.stars = [], []  # (name, [(a, b)], colour)
+        self.geo = collections.OrderedDict()  # name -> [(a, b, colour)]
+        self.geostyle = {}  # name -> (width px, dashed) from the vatSys line (boundaries)
+        self.regions = []  # (name, colour, [pts])
+        self.freetext = collections.defaultdict(list)  # group -> [(p, text)]
+        self.ftcol = {}  # free text group -> rgb of its vatSys map
+        self.asr = collections.defaultdict(list)  # "folder/map name" -> ASR lines
+        self.positions, self.sidsstars = [], []
+        self.airspace = []  # ESE [AIRSPACE] lines: sector ownership as vatSys consolidates it
+
+    def colour(self, name, rgb):
+        key = "C_" + ident(name)
+        self.colours[key] = es_colour(rgb)
+        return key
+
+    def add_point(self, name, r):
+        lat, lon, kind, freq = r
+        if kind == "VOR" or kind.startswith("VOR") or kind in ("DME", "TACAN", "VORTAC"):
+            self.vors[name] = ((lat, lon), freq)
+        elif kind == "NDB":
+            self.ndbs[name] = ((lat, lon), freq)
+        elif kind == "APT":
+            pass
+        else:
+            self.fixes[name] = (lat, lon)
+
+
+def lines_of(el):
+    """Coordinates or names of a <Line>/<Infill>, as a list of tokens."""
+    pts = [p.text.strip() for p in el.findall("Point") if p.text]
+    if pts:
+        return pts
+    return [t for t in (el.text or "").replace("\n", "").split("/") if t.strip()]
+
+
+class Builder:
+    def __init__(self, args):
+        self.a = args
+        self.vs = Path(args.vatsys) / "Profiles"
+        self.nav = NavData(Path(args.navdata))
+        self.out = Path(args.out)
+        self.style = json.load(open(args.style, encoding="utf-8"))
+        self.ground = json.load(open(args.ground, encoding="utf-8"))["airports"]
+        self.unresolved = collections.Counter()
+        self.stands = []
+        self.gnd, self.gbounds, self.live = {}, {}, []
+        self.profiles = {}
+        self.handover = []  # (icao, (lat, lon), text): arrival handover altitudes, drawn by the plugin
+        self.procs = []  # (icao, name, runways, colour, polylines, labels): STARs, drawn by the plugin
+        self.all_airports = set()
+        self.report = []
+        # public position list (callsign, frequency, English name) kept with the vatSys sector
+        pub = sorted((Path(args.vatsys) / "sources").glob("vatprc-public-positions-*.json"))
+        self.public_positions = {x["callsign"]: x for x in json.load(open(pub[-1], encoding="utf-8"))} if pub else {}
+
+    # ------------------------------------------------------------ colours
+    def vatsys_colours(self, fir):
+        out = {}
+        for c in ET.parse(self.vs / fir / "Colours.xml").getroot():
+            name = c.findtext("Name") or c.get("id")
+            out[name] = (int(c.findtext("R")), int(c.findtext("G")), int(c.findtext("B")))
+        return out
+
+    def style_rgb(self, sid, kind):
+        lay = self.style["layers"].get(sid) or self.style["layers"].get("parking", {})  # e.g. pushback
+        ref = lay.get(kind) or lay.get("fill") or lay.get("line") or lay.get("text")
+        if ref is None:
+            return None
+        return blend(self.style["colors"][ref])
+
+    def map_rgb(self, sec, cname, kind):
+        if cname and cname.startswith("Ground_"):
+            rgb = self.style_rgb(cname[7:], kind)
+            if rgb:
+                return rgb
+        return sec.vcol.get(cname, (200, 200, 200))
+
+    # ------------------------------------------------------------ resolve
+    def pt(self, sec, tok, ref, maxkm=900):
+        c = parse_coord(tok)
+        if c:
+            return c
+        r = self.nav.resolve(tok.strip(), ref, maxkm)
+        if r is None:
+            self.unresolved[(sec.fir, tok.strip())] += 1
+            return None
+        sec.add_point(tok.strip(), r)
+        return (r[0], r[1])
+
+    # ------------------------------------------------------------ build one FIR
+    def build_fir(self, fir):
+        sec = Sector(fir)
+        sec.vcol = self.vatsys_colours(fir)
+        maps = self.vs / fir / "Maps"
+        perim = ET.parse(maps / "ACC 区域" / "Base.xml").getroot().find("Map")
+        pts = [parse_coord(t) for t in lines_of(perim.find("Line"))]
+        sec.center = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+        self.do_acc(sec, maps)
+        self.do_ad(sec, maps)
+        self.do_boundaries(sec, maps)
+        self.do_enr(sec, maps)
+        self.do_live_sectors(sec)
+        for d in sorted(p for p in maps.iterdir() if p.is_dir() and re.fullmatch(r"[A-Z]{4}", p.name)):
+            self.do_airport_dir(sec, d)
+        for d in sorted(p for p in maps.iterdir() if p.is_dir() and p.name.endswith(" PROC")):
+            self.do_proc(sec, d)
+        self.all_airports |= set(sec.airports)
+        self.do_positions(sec)
+        self.do_sidsstars(sec)
+        self.write_sct(sec)
+        self.write_ese(sec)
+        self.write_map(sec)
+        self.write_asr_prf(sec)
+        return sec
+
+    def do_acc(self, sec, maps):
+        perim = ET.parse(maps / "ACC 区域" / "Base.xml").getroot()
+        for m in perim:
+            name = f"{sec.fir} FIR"
+            key = f"ACC 区域/{m.get('Name')}"
+            for ln in m.iter("Line"):
+                self.add_poly(sec, "ARTCC", name, ln, sec.center)
+            sec.asr[key].append(f"ARTCC boundary:{name}:")
+
+    def do_boundaries(self, sec, maps):
+        """Static sector lines and frequencies (ACC 区域 / TMA 终端 Boundaries.xml) as GEO and free text;
+        the arrival handover altitudes (交接高度 · ICAO) go to the plugin, shown for active airports."""
+        for d in ("ACC 区域", "TMA 终端"):
+            p = maps / d / "Boundaries.xml"
+            if not p.exists():
+                continue
+            for m in ET.parse(p).getroot():
+                n = m.get("Name") or ""
+                key = f"{d}/{n}"
+                if n.startswith("交接高度"):
+                    if n.startswith(HANDOVER_ARR):
+                        icao = n[len(HANDOVER_ARR):].strip()
+                        ref = sec.airports.get(icao, {}).get("pos", sec.center)
+                        for pnt in m.iter("Point"):
+                            c = self.pt(sec, pnt.text or "", ref)
+                            if c and pnt.get("Name"):
+                                self.handover.append((icao, c, clean_text(pnt.get("Name"))))
+                    continue
+                name = BOUNDARY_NAMES.get(n) or n.replace(" 边界", " boundary")
+                if m.find("Line") is not None:
+                    col = sec.colour(name, sec.vcol.get(m.get("CustomColourName"), (150, 160, 170)))
+                    # line style as in vatSys (APP/TWR and low sectors dashed); area boundaries always solid
+                    ln0 = m.find("Line")
+                    area = m.get("CustomColourName") in ("SectorBoundary", "AreaPerimeter", "SectorHigh")
+                    dashed = ln0.get("Pattern") == "Dashed" and not area
+                    sec.geostyle[name] = (round(max(1.0, float(ln0.get("Width") or 1) * 1.25), 2), dashed)
+                    segs = sec.geo.setdefault(name, [])
+                    for ln in m.iter("Line"):
+                        pts = [self.pt(sec, t, sec.center) for t in lines_of(ln)]
+                        segs += [(a, b, col) for a, b in zip(pts, pts[1:]) if a and b and a != b]
+                    sec.asr[key].append(f"Geo:{name}:")
+                if m.find("Label") is not None:
+                    self.add_labels(sec, m, name, key, sec.center)
+
+    def add_poly(self, sec, section, name, el, ref):
+        p = [self.pt(sec, t, ref) for t in lines_of(el)]
+        for a, b in zip(p, p[1:]):
+            if a and b:
+                sec.artcc[section].append((name, a, b))
+
+    def add_labels(self, sec, m, group, key, ref):
+        sec.ftcol.setdefault(group, sec.vcol.get(m.get("CustomColourName") or "", sec.vcol.get("GenericText", (210, 210, 210))))
+        n = 0
+        for lab in m.iter("Label"):
+            for p in lab.findall("Point"):
+                txt = p.get("Name") or (p.text or "")
+                c = self.pt(sec, p.text or "", ref)
+                if c and txt.strip():
+                    sec.freetext[group].append((c, clean_text(txt)))
+                    n += 1
+        if n:
+            for t in sorted({t for _, t in sec.freetext[group]}):
+                sec.asr[key].append(f"Free Text:{group}\\{t}:freetext")
+
+    def do_ad(self, sec, maps):
+        root = ET.parse(maps / "AD 机场" / "Base.xml").getroot()
+        codes = {}
+        for m in root:
+            if m.get("Name") == "机场代码 · 全部":
+                for p in m.iter("Point"):
+                    codes[p.get("Name")] = parse_coord(p.text)
+        main = set()
+        for m in root:
+            if m.get("Name") == "机场代码 · 主要":
+                main = {p.get("Name") for p in m.iter("Point")}
+        for icao, pos in sorted(codes.items()):
+            apt = self.nav.airports.get(icao)
+            sec.airports[icao] = dict(pos=apt["pos"] if apt else pos, name=apt["name"] if apt else icao)
+            if not apt:
+                continue
+            done = set()
+            for r in apt["rwys"]:
+                if r[0] in done:
+                    continue
+                opp = opposite(r[0])
+                o = next((x for x in apt["rwys"] if x[0] == opp), None)
+                if not o:
+                    continue
+                done |= {r[0], o[0]}
+                sec.runways.append((r[0], o[0], r[3], o[3], (r[1], r[2]), (o[1], o[2]), icao, apt["name"]))
+        sec.asr["AD 机场/机场"] += [f"Airports:{i}:symbol" for i in sorted(sec.airports)]
+        sec.asr["AD 机场/机场代码 · 全部"] += [f"Airports:{i}:name" for i in sorted(sec.airports)]
+        sec.asr["AD 机场/机场代码 · 主要"] += [f"Airports:{i}:name" for i in sorted(main)]
+        sec.asr["AD 机场/跑道"] += [f"Runways:{r[6]} {r[0]}-{r[1]}:centerline" for r in sec.runways]
+        # tower positions use these to show runway names
+        for r in sec.runways:
+            sec.asr[f"{r[6]}/塔台 · 跑道编号"].append(f"Runways:{r[6]} {r[0]}-{r[1]}:name")
+
+    def do_enr(self, sec, maps):
+        root = ET.parse(maps / "ENR 航路" / "Base.xml").getroot()
+        for m in root:
+            n = m.get("Name")
+            key = f"ENR 航路/{n}"
+            if n.startswith("航路 ·"):
+                cat = "LOW" if "HJVW" in n else "HIGH"
+                asrk = "Low airways" if cat == "LOW" else "High airways"
+                names = set()
+                for ln in m.iter("Line"):
+                    for tok in lines_of(ln):
+                        parts = tok.split(".")
+                        if len(parts) != 3:
+                            continue
+                        seg = self.nav.airway_segment(parts[0], parts[1], parts[2], sec.center)
+                        if not seg:
+                            self.unresolved[(sec.fir, tok)] += 1
+                            continue
+                        for fx in seg:
+                            r = self.nav.resolve(fx[0], (fx[1], fx[2]), 5)
+                            if r:
+                                sec.add_point(fx[0], r)
+                        for a, b in zip(seg, seg[1:]):
+                            sec.airways[cat][parts[1]].append(((a[1], a[2]), (b[1], b[2])))
+                        names.add(parts[1])
+                sec.asr[key] += [f"{asrk}:{x}:line" for x in sorted(names)]
+            elif n in ("导航台", "航路点", "导航台识别码", "航路点名"):
+                what = "symbol" if n in ("导航台", "航路点") else "name"
+                for p in m.iter("Point"):
+                    name = (p.get("Name") or p.text or "").strip()
+                    r = self.nav.resolve(name, sec.center, 2500)
+                    if not r:
+                        self.unresolved[(sec.fir, name)] += 1
+                        continue
+                    sec.add_point(name, r)
+                    kind = "VORs" if name in sec.vors else "NDBs" if name in sec.ndbs else "Fixes"
+                    sec.asr[key].append(f"{kind}:{name}:{what}")
+            elif n == "航路名":
+                pass  # ES draws airway names itself: switch on "name" for an airway
+
+    def do_airport_dir(self, sec, d):
+        icao = d.name
+        ref = sec.airports.get(icao, {}).get("pos", sec.center)
+        if icao in self.ground:
+            self.do_ground_json(sec, icao)
+        for f in ("Tower.xml", "MVA.xml", "Ground.xml"):
+            p = d / f
+            if not p.exists():
+                continue
+            maps = list(ET.parse(p).getroot())
+            maps.sort(key=lambda m: -int(m.get("Priority", "0")))
+            if f == "Ground.xml":
+                if icao not in self.ground:  # ground.json wins
+                    self.ground_xml(sec, icao, maps, ref)
+                    self.collect_stands(icao, maps)
+                continue
+            for m in maps:
+                self.generic_map(sec, icao, m, ref)
+
+    def generic_map(self, sec, icao, m, ref):
+        n = m.get("Name")
+        key = f"{icao}/{n}"
+        short = short_name(n)
+        name = f"{icao} {short}"
+        cname = m.get("CustomColourName")
+        has_infill = m.find("Infill") is not None
+        if has_infill:
+            col = sec.colour(f"{icao}_{short}_fill", self.map_rgb(sec, cname, "fill"))
+            for inf in m.iter("Infill"):
+                pts = [self.pt(sec, t, ref, 50) for t in lines_of(inf)]
+                pts = [p for p in pts if p]
+                if len(pts) >= 3:
+                    sec.regions.append((name, col, pts))
+            sec.asr[key].append(f"Regions:{name}:polygon")
+        if m.find("Line") is not None:
+            col = sec.colour(f"{icao}_{short}_line", self.map_rgb(sec, cname, "line"))
+            segs = sec.geo.setdefault(name, [])
+            for ln in m.iter("Line"):
+                pts = [self.pt(sec, t, ref, 300) for t in lines_of(ln)]
+                for a, b in zip(pts, pts[1:]):
+                    if a and b:
+                        segs.append((a, b, col))
+            sec.asr[key].append(f"Geo:{name}:")
+        if m.find("Label") is not None:
+            self.add_labels(sec, m, name, key, ref)
+
+    def collect_stands(self, icao, maps):
+        for m in maps:
+            if m.get("Name") == "地面 · 机位号":
+                for p in m.iter("Point"):
+                    c = parse_coord(p.text or "")
+                    if c and p.get("Name"):
+                        self.stands.append((icao, p.get("Name"), c))
+
+    # ------------------------------------------------------------ ground map (drawn by JurinasSector.dll)
+    def gstyle(self, sid):
+        lay = self.style["layers"].get(sid) or self.style["layers"].get("parking", {})  # e.g. pushback
+        col = {**self.style["colors"], **PALETTE}
+
+        def c(ref):
+            return hexcol(col[ref]) if ref in col else "-"
+        text = "runway_ink" if sid == "border_runway" else lay.get("text")  # style.json: white on white
+        return dict(fill=c(lay.get("fill")), line=c(lay.get("line")), text=c(text),
+                    bg=c(lay.get("text-bg")), width=lay.get("line-width", 1.0), size=lay.get("font-size", 12.0),
+                    dash=1 if lay.get("dash") else 0)
+
+    def gadd(self, icao, kind, lod, sid, pts, text=""):
+        g = self.gnd.setdefault(icao, [])
+        st = self.gstyle(sid)
+        line = ";".join(f"{p[0]:.6f},{p[1]:.6f}" for p in pts)
+        if kind == "polygon" and st["fill"] != "-":
+            outline = st["line"] if sid in OUTLINED else "-"
+            g.append((ORDER.get(sid, 50), f"F\t{lod:g}\t{st['fill']}\t{outline}\t{line}"))
+        elif kind == "line" and st["line"] != "-":
+            g.append((60 + ORDER.get(sid, 0) / 100, f"L\t{lod:g}\t{st['line']}\t{st['width']:g}\t{st['dash']}\t{line}"))
+        elif kind == "text" and st["text"] != "-":
+            g.append((80 + ORDER.get(sid, 0) / 100, f"T\t{lod:g}\t{st['text']}\t{st['size']:g}\t{st['bg']}\t{line}\t{text}"))
+
+    def do_ground_json(self, sec, icao):
+        """ground.json: every airport entry carries all six airports, so clip by bounds."""
+        a = self.ground[icao]
+        b = a["bounds"]
+        pad = 0.01
+
+        def inside(p):
+            return b[0] - pad <= p[0] <= b[2] + pad and b[1] - pad <= p[1] <= b[3] + pad
+        for l in a["layers"]:
+            sid, lod = l["style"], l["lod"][1]
+            if l["kind"] in ("polygon", "line"):
+                for g in l.get("geom", []):
+                    if g and inside(g[0]) and (l["kind"] == "line" or len(g) >= 3):
+                        self.gadd(icao, l["kind"], lod, sid, g)
+            else:
+                for i in l.get("items", []):
+                    if inside(i["p"]) and i["t"].strip():
+                        self.gadd(icao, "text", lod, sid, [i["p"]], clean_text(i["t"]))
+                        if sid == "text_parking":
+                            self.stands.append((icao, clean_text(i["t"]), tuple(i["p"])))
+        self.gbounds[icao] = b
+
+    def ground_xml(self, sec, icao, maps, ref):
+        """vatSys Ground.xml: same styles, picked by the map's Ground_<style> colour name."""
+        pts_all = []
+        for m in maps:
+            if "精选" in (m.get("Name") or ""):
+                continue  # subset of the full taxiway-name map
+            cname = m.get("CustomColourName") or ""
+            sid = cname[7:] if cname.startswith("Ground_") else "ground"
+            sid = {"holding": "holding_position", "hotspot": "hot_spot"}.get(sid, sid)
+            lod = LOD.get(sid, 6)
+            for inf in m.iter("Infill"):
+                pts = [p for p in (parse_coord(t) for t in lines_of(inf)) if p]
+                if len(pts) >= 3:
+                    self.gadd(icao, "polygon", lod, sid, pts)
+                    pts_all += pts
+            for ln in m.iter("Line"):
+                pts = [p for p in (parse_coord(t) for t in lines_of(ln)) if p]
+                if len(pts) >= 2:
+                    self.gadd(icao, "line", lod, sid, pts)
+                    pts_all += pts
+            for lab in m.iter("Label"):
+                tsid = sid if sid.startswith("text_") else "text_" + sid
+                for p in lab.findall("Point"):
+                    c = parse_coord(p.text or "")
+                    txt = (p.get("Name") or "").strip()
+                    if c and txt:
+                        self.gadd(icao, "text", LOD.get(tsid, 4), tsid if tsid in self.style["layers"] else "text_taxiway",
+                                  [c], clean_text(txt))
+                        pts_all.append(c)
+        if pts_all:
+            self.gbounds[icao] = [min(p[0] for p in pts_all), min(p[1] for p in pts_all),
+                                  max(p[0] for p in pts_all), max(p[1] for p in pts_all)]
+
+    def write_ground(self):
+        o = ["# JurinasSector ground map - generated by tools/build_es.py",
+             "# A icao bounds | F lod fill outline pts | L lod colour width dash pts | T lod colour size bg pt text"]
+        for icao in sorted(self.gnd):
+            if icao not in self.gbounds:
+                continue
+            b = self.gbounds[icao]
+            o.append(f"A\t{icao}\t{b[0]:.6f}\t{b[1]:.6f}\t{b[2]:.6f}\t{b[3]:.6f}")
+            o += [l for _, l in sorted(self.gnd[icao], key=lambda x: x[0])]
+        p = self.out / "Data" / "Plugins" / "JurinasSector" / "ground.txt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("\n".join(o) + "\n", encoding="utf-8")
+
+    # ------------------------------------------------------------ live sectors (vatSys Sectors/Volumes)
+    def do_live_sectors(self, sec):
+        vroot = ET.parse(self.vs / sec.fir / "Volumes.xml").getroot()
+        bounds = {b.get("Name"): [p for p in (parse_coord(t.strip()) for t in (b.text or "").split("/")) if p]
+                  for b in vroot.iter("Boundary")}
+        vols = {v.get("Name"): (v.findtext("Boundaries") or "").split(",") for v in vroot.iter("Volume")}
+        limits = {v.get("Name"): (v.get("LowerLimit", "0"), v.get("UpperLimit", "99999")) for v in vroot.iter("Volume")}
+        sroot = ET.parse(self.vs / sec.fir / "Sectors.xml").getroot()
+        parent = {}
+        for s in sroot:
+            for child in (s.findtext("ResponsibleSectors") or "").split(","):
+                if child and child != s.get("Name"):
+                    parent.setdefault(child, s.get("Name"))
+        for s in sroot:
+            name = s.get("Name")
+            polys = []
+            for v in (s.findtext("Volumes") or "").split(","):
+                for bn in vols.get(v.strip(), []):
+                    pts = bounds.get(bn.strip())
+                    if pts and len(pts) >= 3 and pts not in polys:
+                        polys.append(pts)
+            fq = s.get("Frequency") or "0"
+            par = f"{sec.fir}.{parent[name]}" if name in parent else "-"
+            self.live.append(f"S\t{sec.fir}.{name}\t{s.get('Callsign') or '-'}\t{fq}\t{par}")
+            self.live += ["B\t" + ";".join(f"{p[0]:.5f},{p[1]:.5f}" for p in poly) for poly in polys]
+        # ESE ownership: a volume belongs to its sector, then to whoever lists that sector (vatSys
+        # ResponsibleSectors), up the chain - so an unstaffed split falls to its parent like in vatSys
+        staffed = {s.get("Name") for s in sroot if s.get("Callsign") and s.get("Frequency")}
+        lines_done = set()
+        for s in sroot:
+            chain, cur = [], s.get("Name")
+            while cur and cur not in chain:
+                chain.append(cur)
+                cur = parent.get(cur)
+            owners = [c for c in chain if c in staffed]
+            if not owners:
+                continue
+            for v in (s.findtext("Volumes") or "").split(","):
+                v = v.strip()
+                if v not in vols:
+                    continue
+                borders = []
+                for bn in vols[v]:
+                    bn = bn.strip()
+                    pts = bounds.get(bn)
+                    if not pts or len(pts) < 3:
+                        continue
+                    ln = ident(bn)
+                    if ln not in lines_done:
+                        lines_done.add(ln)
+                        ring = pts if pts[0] == pts[-1] else pts + pts[:1]
+                        sec.airspace += [f"SECTORLINE:{ln}"] + [f"COORD:{ll_colon(q)}" for q in ring] + [""]
+                    borders.append(ln)
+                if borders:
+                    lo, hi = limits[v]
+                    sec.airspace += [f"SECTOR:{ident(v)}:{lo}:{hi}", "OWNER:" + ":".join(owners),
+                                     "BORDER:" + ":".join(borders), ""]
+
+    def do_proc(self, sec, d):
+        icao = d.name.split()[0]
+        ref = sec.airports.get(icao, {}).get("pos", sec.center)
+        for m in ET.parse(d / "Procedures.xml").getroot():
+            n = m.get("Name")
+            kind, _, rest = n.partition(" · ")
+            target = sec.sids if kind.startswith("SID") else sec.stars
+            tag = kind.split()[0]
+            name = f"{icao} {tag} {rest}"
+            col = sec.colour(m.get("CustomColourName"), sec.vcol.get(m.get("CustomColourName"), (200, 200, 200)))
+            segs, polys, toks = [], [], []
+            for ln in m.iter("Line"):
+                toks += lines_of(ln)
+                pts = [self.pt(sec, t, ref, 400) for t in lines_of(ln)]
+                segs += [(a, b) for a, b in zip(pts, pts[1:]) if a and b]
+                polys += [[p for p in pts if p]] if all(pts) else [[a, b] for a, b in zip(pts, pts[1:]) if a and b]
+            # vatSys sorts RNAV/CONV by the designator's shape, which misses e.g. ZSPD SASAN1 (RNAV
+            # waypoints only); a "CONV" STAR without DME fixes (D202X) is taken as RNAV too
+            rnav = kind == "STAR RNAV" or (kind == "STAR CONV" and not any(DME_FIX.fullmatch(t) for t in toks))
+            if segs and rnav:
+                # RNAV STARs are drawn by the plugin for the active airports / arrival runways:
+                # "STAR RNAV · AVBO6J 18L 18R 19"; conventional ones stay manual ([STAR] layers)
+                words = rest.split()
+                rwys = [w for w in words[1:] if re.fullmatch(r"\d{2}[LRC]?", w)]
+                labels = []
+                for lab in m.iter("Label"):
+                    for p in lab.findall("Point"):
+                        c = self.pt(sec, p.text or "", ref, 400)
+                        if c and (p.get("Name") or "").strip():
+                            labels.append((c, clean_text(p.get("Name"))))
+                rgb = sec.vcol.get(m.get("CustomColourName"), (200, 200, 200))
+                self.procs.append((icao, words[0] if words else rest, rwys, hexcol(rgb), polys, labels))
+            if segs:
+                target.append((name, segs, col))
+                sec.asr[f"{d.name}/{n}"].append(f"{'Sids' if target is sec.sids else 'Stars'}:{name}:")
+
+    # ------------------------------------------------------------ positions
+    def do_positions(self, sec):
+        sroot = ET.parse(self.vs / sec.fir / "Sectors.xml").getroot()
+        proot = ET.parse(self.vs / sec.fir / "Positions.xml").getroot()
+        vis = {}
+        served = {}  # callsign -> the position serving it (ground window ZBAA serves ZBAA_GND, _DEL, _RMP...)
+        sec.pos_groups = collections.defaultdict(list)
+        # area seats: the vatSys auto-activation line becomes "Covering [NAME FREQ, ...]" with the
+        # seat's own sector first and then every area split under it, as vatSys OnlineSectors writes it
+        byname = {s.get("Name"): s for s in sroot}
+        bycs = {}
+        for s in sroot:
+            bycs.setdefault(s.get("Callsign"), s)
+
+        def covering(cs):
+            top = bycs.get(cs)
+            if top is None or not cs.endswith(("_CTR", "_FSS")):
+                return ""
+            out, todo = [], [top.get("Name")]
+            while todo:
+                n = todo.pop()
+                s = byname.get(n)
+                if s is None or n in out or not (s.get("Callsign") or "").endswith(("_CTR", "_FSS")):
+                    continue
+                out.append(n)
+                todo += [x.strip() for x in (s.findtext("ResponsibleSectors") or "").split(",") if x.strip()]
+            parts = []
+            for n in [out[0]] + sorted(out[1:]):
+                f = byname[n].get("Frequency")
+                parts.append(f"{n} {float(f):.3f}" if f else n)
+            return "Covering [" + ", ".join(parts) + "]"
+
+        for g in proot:
+            for p in g:
+                mv = p.find("ManualVisibility")
+                vis[p.get("Name")] = [parse_coord(x.text) for x in mv] if mv is not None else []
+                # one ControllerInfo per logon callsign; one without a callsign is the position's own
+                for ci in p.findall("ControllerInfo"):
+                    cs = ci.get("Callsign") or p.get("Name")
+                    # the vatSys auto-activation marker: the covered sectors on area seats, else dropped
+                    cov = covering(cs)
+                    info = [(cov if "DO NOT TOUCH" in (l.text or "") else l.text or "") for l in ci.findall("Line")]
+                    info = [l for l in info if l]
+                    # ES has three INFO lines: the third carries the rest, joined by " | "
+                    if len(info) > 3:
+                        info = info[:2] + [" | ".join(info[2:])]
+                    self.profiles.setdefault(cs, info)
+                    served.setdefault(cs, p)
+                sec.pos_groups[g.get("Name")].append(p)
+        seen = set()
+        for s in sroot:
+            cs, fq = s.get("Callsign"), s.get("Frequency")
+            if not cs or not fq or cs in seen:
+                continue
+            seen.add(cs)
+            self.profiles.setdefault(cs, [])
+            if not self.profiles[cs]:
+                self.profiles[cs] = [s.get("FullName") or cs]
+            parts = cs.split("_")
+            prefix, suffix = parts[0], parts[-1]
+            middle = "_".join(parts[1:-1]) or "-"
+            v = "".join(f":{ll_colon(p)}" for p in (vis.get(cs) or [])[:4] if p)
+            sec.positions.append(f"{cs}:{s.get('FullName')}:{fq}:{s.get('Name')}:{middle}:{prefix}:{suffix}:-:-:0101:6777{v}")
+        # logon callsigns served from a position but without a sector of their own (ground, delivery,
+        # apron, split towers): frequency and name from the public position list
+        ids = {l.split(":")[3] for l in sec.positions}
+        for cs, p in served.items():
+            if "_" not in cs or cs in seen:
+                continue
+            pub = self.public_positions.get(cs)
+            if not pub:
+                self.report.append(f"{sec.fir}: {cs} has ControllerInfo but no frequency, not listed")
+                continue
+            seen.add(cs)
+            parts = cs.split("_")
+            prefix, suffix = parts[0], parts[-1]
+            middle = "_".join(parts[1:-1]) or "-"
+            ident = next(i for i in (prefix[2:] + middle.replace("-", "") + suffix[0], prefix + middle.replace("-", "") + suffix[0],
+                                     cs.replace("_", "")) if i not in ids)
+            ids.add(ident)
+            pts = [x for x in (vis.get(p.get("Name")) or []) if x][:4]
+            if not pts and prefix in sec.airports:
+                pts = [sec.airports[prefix]["pos"]]
+            v = "".join(f":{ll_colon(x)}" for x in pts)
+            name = pub.get("callsign_en") or cs
+            sec.positions.append(f"{cs}:{name}:{pub['frequency']:.3f}:{ident}:{middle}:{prefix}:{suffix}:-:-:0101:6777{v}")
+            if not self.profiles.get(cs):
+                self.profiles[cs] = [name]
+        atis = ET.parse(self.vs / sec.fir / "ATIS.xml").getroot()
+        for f in atis.iter("Frequency"):
+            icao = f.get("Airport")
+            name = sec.airports.get(icao, {}).get("name", icao)
+            sec.positions.append(f"{icao}_ATIS:{name} ATIS:{f.get('Frequency')}:{icao}A:-:{icao}:ATIS:-:-::")
+
+    def do_sidsstars(self, sec):
+        root = ET.parse(self.vs / sec.fir / "Airspace.xml").getroot()
+        for apt in root.iter("Airport"):
+            icao = apt.get("Name")
+            ref = sec.airports.get(icao, {}).get("pos", sec.center)
+            for kind, fname in (("SID", "sids.txt"), ("STAR", "stars.txt")):
+                procs = self.nav.procs(fname, icao)
+                for rw in apt.findall("Runway"):
+                    rwy = rw.get("DataRunway") or rw.get("Name")
+                    pats = [re.compile(e.get("Name")) for e in rw.findall(kind)]
+                    for pname in sorted(procs):
+                        if not any(p.match(pname) for p in pats):
+                            continue
+                        legs = [l for l in procs[pname]["legs"] if l[1] in (rwy, "---")]
+                        route = []
+                        for fx, _, lat, lon in legs:
+                            if "/" in fx or fx.startswith("(") or not re.fullmatch(r"[A-Z0-9]{2,6}", fx):
+                                continue
+                            if fx.startswith(("RW", "DE")) and rwy in fx:
+                                continue
+                            r = self.nav.resolve(fx, (lat, lon), 2)
+                            # procedure-only points (e.g. D001T DME fixes) take the leg's own coordinates
+                            sec.add_point(fx, r or (lat, lon, "FIX", ""))
+                            if not route or route[-1] != fx:
+                                route.append(fx)
+                        if route:
+                            sec.sidsstars.append(f"{kind}:{icao}:{rw.get('Name')}:{pname}:{' '.join(route)}")
+
+    # ------------------------------------------------------------ writers
+    def magvar(self, sec):
+        vals = []
+        for r in sec.runways:
+            tru = bearing(r[4], r[5])
+            vals.append(((tru - r[2] + 180) % 360) - 180)
+        return -sum(vals) / len(vals) if vals else 0.0
+
+    def write_sct(self, sec):
+        o = [";jurinas-sector - generated by tools/build_es.py from the vatSys sector",
+             ";Navigation coordinates from public NavData AIRAC 2612. Simulator use only.", ""]
+        for k, v in sorted(sec.colours.items()):
+            o.append(f"#define {k} {v}")
+        apt0 = next(iter(sorted(sec.airports)), "ZZZZ")
+        c = sec.center
+        o += ["", "[INFO]", f"jurinas-sector {sec.fir} AIRAC 2612", f"{sec.fir}_CTR", apt0,
+              dms(c[0], "N", "S", 3), dms(c[1], "E", "W", 3), "60", f"{60 * math.cos(math.radians(c[0])):.0f}",
+              f"{self.magvar(sec):.1f}", "1", ""]
+        o.append("[VOR]")
+        o += [f"{n} {f} {ll(p)}" for n, (p, f) in sorted(sec.vors.items())]
+        o += ["", "[NDB]"]
+        o += [f"{n} {f} {ll(p)}" for n, (p, f) in sorted(sec.ndbs.items())]
+        o += ["", "[FIXES]"]
+        o += [f"{n} {ll(p)}" for n, p in sorted(sec.fixes.items()) if n not in sec.vors and n not in sec.ndbs]
+        o += ["", "[AIRPORT]"]
+        o += [f"{i} 000.000 {ll(a['pos'])} D" for i, a in sorted(sec.airports.items())]
+        o += ["", "[RUNWAY]"]
+        o += [f"{r[0]} {r[1]} {r[2]:03d} {r[3]:03d} {ll(r[4])} {ll(r[5])} {r[6]} {r[7]}" for r in sec.runways]
+        for section in ("ARTCC", "ARTCC HIGH", "ARTCC LOW"):
+            o += ["", f"[{section}]"]
+            o += [f"{n} {ll(a)} {ll(b)}" for n, a, b in sec.artcc[section]]
+        for cat in ("HIGH", "LOW"):
+            o += ["", f"[{cat} AIRWAY]"]
+            for n, segs in sorted(sec.airways[cat].items()):
+                for a, b in dict.fromkeys(segs):
+                    o.append(f"{n} {ll(a)} {ll(b)}")
+        # procedure drawings, GEO, regions and free text are drawn by JurinasSector (maps/<FIR>.txt):
+        # EuroScope keeps only what it works with (fixes, navaids, airports, runways, airways)
+        o += ["", "[SID]", "", "[STAR]", "", "[GEO]", "", "[REGIONS]", "", "[LABELS]", ""]
+        write(self.out / sec.fir / f"{sec.fir}.sct", "\n".join(o))
+
+    def write_ese(self, sec):
+        o = [";jurinas-sector - generated by tools/build_es.py", "", "[POSITIONS]"]
+        o += sec.positions
+        o += ["", "[SIDSSTARS]"] + sec.sidsstars
+        o += ["", "[AIRSPACE]"] + sec.airspace  # free text is drawn by JurinasSector
+        write(self.out / sec.fir / f"{sec.fir}.ese", "\n".join(o) + "\n")
+
+    # ------------------------------------------------------------ map layers drawn by the plugin
+    def write_map(self, sec):
+        """maps/<FIR>.txt: every vatSys map as a layer of the JurinasSector renderer (the ASR keeps only
+        which layers a seat opens). Points are offsets from the R reference, so floats keep them exact.
+          R lat lon | Y layer | L colour width dash pts | F colour pts | T colour size pt text | S sym colour pt"""
+        v = sec.vcol
+        ref = sec.center
+
+        def hx(rgb, a=255):
+            return "".join(f"{x:02X}" for x in (list(rgb[:3]) + [a]))
+
+        def es_rgb(key):
+            c = sec.colours.get(key, 0xC8C8C8)
+            return (c & 255, (c >> 8) & 255, (c >> 16) & 255)
+
+        def pts(seq):
+            return ";".join(f"{p[0] - ref[0]:.6f},{p[1] - ref[1]:.6f}" for p in seq)
+
+        def chains(segs):
+            """segments to polylines, joining a segment that starts where the last one ended"""
+            out = []
+            for a, b in segs:
+                if out and out[-1][-1] == a:
+                    out[-1].append(b)
+                else:
+                    out.append([a, b])
+            return out
+
+        artcc = collections.defaultdict(list)
+        for section, items in sec.artcc.items():
+            for n, a, b in items:
+                artcc[n].append((a, b))
+        regions = collections.defaultdict(list)
+        for n, col, p in sec.regions:
+            regions[n].append((col, p))
+        ftext = collections.defaultdict(list)
+        for g, items in sec.freetext.items():
+            for p, t in items:
+                ftext[(g, t)].append(p)
+        rwys = {f"{r[6]} {r[0]}-{r[1]}": r for r in sec.runways}
+        procs = {n: (segs, col) for n, segs, col in sec.sids + sec.stars}
+        LINE = {"High airways": ("HIGH", "AirwayMain"), "Low airways": ("LOW", "AirwayLine")}
+        SYM = {"Fixes": ("f", "FixMark"), "VORs": ("v", "NavaidMark"), "NDBs": ("n", "NavaidMark"),
+               "Airports": ("a", "AirportMark")}
+
+        o = [f"R\t{ref[0]:.6f}\t{ref[1]:.6f}"]
+        for key, lines in sec.asr.items():
+            body = []
+            for l in dict.fromkeys(lines):
+                kind, _, rest = l.partition(":")
+                name, _, attr = rest.rpartition(":")
+                if kind == "ARTCC boundary":
+                    body += [f"L\t{hx(v.get('AreaPerimeter', (150, 160, 170)))}\t1.6\t0\t{pts(c)}" for c in chains(artcc[name])]
+                elif kind in LINE:
+                    cat, cn = LINE[kind]
+                    body += [f"L\t{hx(v.get(cn, (90, 100, 110)))}\t1\t0\t{pts(c)}" for c in chains(sec.airways[cat][name])]
+                elif kind == "Geo":
+                    by = collections.defaultdict(list)
+                    for a, b, col in sec.geo.get(name, []):
+                        by[col].append((a, b))
+                    w, dashed = sec.geostyle.get(name, (1, False))
+                    for col, segs in by.items():
+                        body += [f"L\t{hx(es_rgb(col))}\t{w:g}\t{int(dashed)}\t{pts(c)}" for c in chains(segs)]
+                elif kind == "Regions":
+                    body += [f"F\t{hx(es_rgb(col))}\t{pts(p)}" for col, p in regions[name]]
+                elif kind == "Free Text":
+                    g, _, t = name.partition("\\")
+                    body += [f"T\t{hx(sec.ftcol.get(g, (210, 210, 210)))}\t11\t{pts([p])}\t{t}" for p in ftext[(g, t)]]
+                elif kind in SYM:
+                    sym, cn = SYM[kind]
+                    p = sec.fixes.get(name) or (sec.vors.get(name) or sec.ndbs.get(name) or (None,))[0] \
+                        or sec.airports.get(name, {}).get("pos")
+                    if not p:
+                        continue
+                    if attr == "symbol":
+                        body.append(f"S\t{sym}\t{hx(v.get(cn, (110, 120, 130)))}\t{pts([p])}")
+                    elif attr == "name":
+                        body.append(f"T\t{hx(v.get(cn.replace('Mark', 'Text'), (150, 160, 170)))}\t10.5\t{pts([p])}\t{name}")
+                elif kind == "Runways" and name in rwys:
+                    r = rwys[name]
+                    col = hx(v.get("RunwayMark", (230, 230, 236)))
+                    body += [f"T\t{col}\t11\t{pts([r[4]])}\t{r[0]}", f"T\t{col}\t11\t{pts([r[5]])}\t{r[1]}"]
+                elif kind in ("Sids", "Stars") and name in procs:
+                    segs, col = procs[name]
+                    body += [f"L\t{hx(es_rgb(col))}\t1.2\t0\t{pts(c)}" for c in chains(segs)]
+            # one label per text and place: a runway number can come both from the vatSys tower map's
+            # text and from the runway list (the two are within a few hundred metres)
+            kept, seen_t = [], collections.defaultdict(list)
+            for l in body:
+                if l.startswith("T\t"):
+                    f = l.split("\t")
+                    la, lo = map(float, f[3].split(";")[0].split(","))
+                    if any(abs(la - a) < 0.03 and abs(lo - b) < 0.03 for a, b in seen_t[f[4]]):
+                        continue
+                    seen_t[f[4]].append((la, lo))
+                kept.append(l)
+            body = kept
+            if body:
+                o.append(f"Y\t{layer_id(key)}\t{key}\t{menu_path(key)}")
+                o += body
+        p = self.out / "Data" / "Plugins" / "JurinasSector" / "maps" / f"{sec.fir}.txt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("\n".join(o) + "\n", encoding="utf-8")
+
+    def asr_lines(self, sec, maps):
+        out = []
+        for m in maps:
+            lines = sec.asr.get(m, [])
+            for l in lines:
+                if "/" in l and l in sec.asr:  # indirection (ground.json default set)
+                    out += sec.asr[l]
+                else:
+                    out.append(l)
+        return list(dict.fromkeys(out))
+
+    def write_asr_prf(self, sec):
+        fir = sec.fir
+        groups = {"ACC": [], "APP": collections.defaultdict(list), "TWR": collections.defaultdict(list)}
+        for gname, plist in sec.pos_groups.items():
+            for p in plist:
+                maps = [x.get("Name") for x in p.iter("Map")]
+                center = parse_coord(p.get("DefaultCenter")) or sec.center
+                rng = float(p.get("DefaultRange", "100"))
+                if p.get("Type") == "ASMGCS":
+                    icao = p.get("ASMGCSAirport") or p.get("Name")
+                    keys = []
+                    for k in maps + [f"{icao}/塔台 · 跑道编号"]:  # a key may list other keys (ground.json sets)
+                        keys += [x for x in sec.asr.get(k, []) if x in sec.asr] or [k]
+                    layers = [k for k in dict.fromkeys(keys) if sec.asr.get(k)]
+                    lines = [f"PLUGIN:JurinasSector:JurinasFir:{fir}",
+                             f"PLUGIN:JurinasSector:JurinasLayers:{' '.join(layer_id(m) for m in layers)}",
+                             "PLUGIN:JurinasSector:JurinasGround:1"]
+                    fn = f"{icao}_GND.asr"
+                    write(self.out / fir / "TWR" / fn, asr_text(fn, lines, center, rng, ground=icao,
+                                                                elev=self.nav.airports.get(icao, {}).get("elev", "0")))
+                    groups["TWR"][icao].append(fn)
+                else:
+                    # the map is drawn by JurinasSector: the ASR names the FIR and the layers to open
+                    area = p.get("Name", "").endswith(("_CTR", "_FSS"))
+                    # area seats also show every airport's runways (not the ground map with its taxiways)
+                    rwys = [k for k in sec.asr if k.endswith(RUNWAY_SURFACE)] if area else []
+                    layers = [m for m in dict.fromkeys(maps + [ALWAYS] + rwys) if sec.asr.get(m)]
+                    lines = [f"PLUGIN:JurinasSector:JurinasFir:{fir}",
+                             f"PLUGIN:JurinasSector:JurinasLayers:{' '.join(layer_id(m) for m in layers)}"]
+                    # explicit on every screen: area seats show runways only, the others the ground map
+                    lines.append(f"PLUGIN:JurinasSector:JurinasGround:{0 if area else 1}")
+                    fn = f"{p.get('Name')}.asr"
+                    cs = p.get("Name")
+                    kind = "ACC" if cs.endswith(("_CTR", "_FSS")) else "APP" if cs.endswith(("_APP", "_DEP")) else "TWR"
+                    write(self.out / fir / kind / fn, asr_text(fn, lines, center, rng))
+                    if kind == "ACC":
+                        groups["ACC"].append(fn)
+                    else:
+                        groups[kind][cs[:4]].append(fn)
+        # only 9 fast keys: main sectors first, numbered splits after (all ASRs stay openable via File)
+        acc = sorted(groups["ACC"], key=lambda f: (bool(re.search(r"\d", f)), f.count("_"), f))
+        # one prf per FIR, <FIR>/<FIR>.prf; the ASRs in <FIR>/ACC, <FIR>/APP, <FIR>/TWR by seat type.
+        # The 9 fast keys: the main area seat, the main airport's APP, TWR and ground window, then the
+        # other main area seats and APPs. Every other ASR opens with File > Open.
+        app = {i: sorted(f, key=lambda f: (f != f"{i}_APP.asr", f)) for i, f in groups["APP"].items()}
+        twr = {i: f for i, f in groups["TWR"].items()}
+        # "main" = the airport with the most seats (ZBAA, ZSPD...) and the area with the most splits
+        main = max(set(app) | set(twr), key=lambda i: (len(app.get(i, [])) + len(twr.get(i, [])), i), default="")
+        top = max(acc, key=lambda f: (sum(g.startswith(f[:4]) for g in acc), f[:4] == main[:4], -len(f)), default=None)
+        acc = sorted(acc, key=lambda f: (f[:4] != (top or "")[:4], bool(re.search(r"\d", f)), f.count("_"), f))
+        keys = [f"ACC\\{f}" for f in acc[:1]]
+        keys += [f"APP\\{f}" for f in app.get(main, [])[:1]]
+        keys += [f"TWR\\{f}" for f in (f"{main}_TWR.asr", f"{main}_GND.asr") if f in twr.get(main, [])]
+        keys += [f"ACC\\{f}" for f in acc[1:] if not re.search(r"\d", f)]
+        keys += [f"APP\\{f[0]}" for i, f in app.items() if i != main and f]
+        f = self.out / fir / f"{fir}.prf"
+        # what EuroScope saved into the prfs of the earlier layouts (session, ATIS) is carried over
+        olds = [f, self.out / fir / f"{fir}_ACC.prf", self.out / fir / "ACC" / f"{fir}_ACC.prf"]
+        old = next((t for t in map(read_old, olds) if t), "")
+        write(f, prf_text(fir, list(dict.fromkeys(keys)), twr=True, old=old))
+        for p in list((self.out / fir).glob("*.prf")) + list((self.out / fir).glob("*/*.prf")):
+            if p != f:
+                p.unlink()
+        shutil.rmtree(self.out / fir / "ASRs", ignore_errors=True)  # the first layout
+
+    # ------------------------------------------------------------ shared files
+    def write_shared(self):
+        col = self.vatsys_colours("ZBPE")
+        # one background everywhere, pure black: EuroScope fills the area a drag uncovers with black
+        # until it redraws, and the plugin marks the own airspace itself (no active-sector infill)
+        col.update({k: (0, 0, 0) for k in BACKGROUNDS})
+        (self.out / "Data" / "Plugins" / "JurinasSector" / "colours.txt").unlink(missing_ok=True)  # plugin defaults
+        write(self.out / "Data" / "Settings" / "Tag.txt", build_tags())
+        write(self.out / "Data" / "Settings" / "Symbology.txt", build_symbology(col))
+        write(self.out / "Data" / "Plugins" / "TopSky" / "TopSkySettings.txt", topsky_settings(col))
+        write(self.out / "Data" / "Plugins" / "GRplugin" / "GRpluginSettings.txt", GR_SETTINGS + gr_colours(col))
+        st = [";Ground Radar plugin stands - generated from vatSys stand labels / ground.json"]
+        for icao, name, p in sorted(set(self.stands)):
+            nm = re.sub(r"[^A-Za-z0-9]", "", name)
+            if nm:
+                st += [f"STAND:{icao}:{nm}:{dms(p[0], 'N', 'S', 3)}:{dms(p[1], 'E', 'W', 3)}:30"]
+        write(self.out / "Data" / "Plugins" / "GRplugin" / "GRpluginStands.txt", "\n".join(st) + "\n")
+        write(self.out / "Data" / "Plugins" / "TopSky" / "TopSkyAirspace.txt", self.topsky_airspace())
+        write(self.out / "Data" / "Settings" / "Profile.txt", self.profile_text())
+        self.write_ground()
+        hand = self.out / "Data" / "Plugins" / "JurinasSector" / "handover.txt"
+        hand.write_text("# JurinasSector arrival handover altitudes (shown for airports active for arrival): H icao lat,lon text\n"
+                        + "".join(f"H\t{i}\t{c[0]:.6f},{c[1]:.6f}\t{t}\n" for i, c, t in dict.fromkeys(self.handover)),
+                        encoding="utf-8")
+        o = ["# JurinasSector STARs, shown for the runways active for arrival",
+             "# P icao name runways colour | L lat,lon;... | X lat,lon text"]
+        seen = set()
+        for icao, name, rwys, col, polys, labels in self.procs:
+            if (icao, name, tuple(rwys)) in seen:  # an airport listed in two FIRs
+                continue
+            seen.add((icao, name, tuple(rwys)))
+            o.append(f"P\t{icao}\t{name}\t{' '.join(rwys) or '-'}\t{col}")
+            o += ["L\t" + ";".join(f"{p[0]:.6f},{p[1]:.6f}" for p in pl) for pl in polys if len(pl) >= 2]
+            o += [f"X\t{c[0]:.6f},{c[1]:.6f}\t{t}" for c, t in labels]
+        (self.out / "Data" / "Plugins" / "JurinasSector" / "procs.txt").write_text("\n".join(o) + "\n", encoding="utf-8")
+        live = self.out / "Data" / "Plugins" / "JurinasSector" / "sectors.txt"
+        live.write_text("# JurinasSector live sectors: S id callsign MHz parent | B lat,lon;...\n"
+                        + "\n".join(self.live) + "\n", encoding="utf-8")
+        # default windows (lists, controller and METAR lists) as in the reference ES package
+        ref = Path(self.a.plugins_from) / "data" / "Settings"
+        if (ref / "Lists.txt").exists():
+            write(self.out / "Data" / "Settings" / "Lists.txt", lists_text(ref / "Lists.txt"))
+        if (ref / "Layout.txt").exists():
+            write(self.out / "Data" / "Settings" / "Layout.txt", (ref / "Layout.txt").read_text(encoding="utf-8", errors="replace"))
+        self.copy_binaries()
+        # vATIS profiles of the vatSys sector (vATIS -> Profiles -> Import); vATIS runs beside any client
+        vat = self.vs.parent / "vatis"
+        if vat.is_dir():
+            dst = self.out / "vATIS"
+            dst.mkdir(exist_ok=True)
+            for f in vat.iterdir():
+                if f.is_file():
+                    shutil.copy2(f, dst / f.name)
+
+    def profile_text(self):
+        """Connect-dialog callsign list; ATIS2-4 are the INFO lines (vatSys ControllerInfo)."""
+        o = ["PROFILE", "PROFILE:****_OBS:300:0", "ATIS2:Observing"]
+        for cs in sorted(c for c in self.profiles if "_" in c):  # ASMGCS windows are named by airport
+            fac, rng = FACILITY.get(cs.rsplit("_", 1)[-1], (0, 300))
+            o.append(f"PROFILE:{cs}:{rng}:{fac}")
+            o += [f"ATIS{i}:{clean_text(t)}" for i, t in enumerate(self.profiles[cs], 2)]
+        return "\n".join(o) + "\n"
+
+    def topsky_airspace(self):
+        """Metric RVSM level table plus a transition level for every airport of the nine FIRs."""
+        src = Path(self.a.plugins_from)
+        tl, levels = {}, None
+        for f in sorted(src.glob("Z*/Plugins/TopSky/TopSkyAirspace.txt")):
+            for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                if l.startswith("QNHTL:") and l.split(":")[2].strip() not in ("", "0"):  # 0 = not set upstream
+                    tl.setdefault(l.split(":")[1], l.split(":")[2].strip())
+                elif l.startswith("LEVELS:") and levels is None:
+                    levels = l
+        o = ["; TopSky airspace - generated by tools/build_es.py",
+             levels or ("LEVELS:*:10,20,30,39,49,59,69,79,89,98,108,118,128,138,148,157,167,177,187,197,207,217,"
+                        "226,236,246,256,266,276,291,301,311,321,331,341,351,361,371,381,391,401,411,430,449,469,489,509,528")]
+        # shortcut: 11800 ft (TL 3600 m) where the reference package has no value; check high-altitude airports
+        o += [f"QNHTL:{icao}:{tl.get(icao, '11800')}" for icao in sorted(self.all_airports)]
+        return "\n".join(o) + "\n"
+
+    def copy_binaries(self):
+        """Plugin DLLs and their data files, ICAO tables and aircraft performance from the reference package."""
+        src = Path(self.a.plugins_from)
+        plan = {
+            "Plugins/TopSky": ("ZBPE/Plugins/TopSky", ["TopSky.dll", "TopSkySymbols.txt", "TopSkySSRcodes.txt",
+                                                        "ICAO_Aircraft.json", "*.cur", "*.wav"]),
+            "Plugins/GRplugin": ("ZBPE/Plugins/GRplugin", ["GRplugin.dll", "GRpluginOperatorInfo.txt",
+                                                           "ICAO_Aircraft.json", "ICAO_Airlines.txt"]),
+            "Plugins/RDF": ("data/Plugins/RDF", ["RDFPlugin.dll"]),
+            "ICAO": ("data/ICAO", ["ICAO_Aircraft.txt", "ICAO_Airlines.txt", "ICAO_Airports.txt"]),
+            "Settings": ("data/Settings", ["AircraftPerformance.txt"]),
+        }
+        missing = []
+        for dst, (sdir, pats) in plan.items():
+            for pat in pats:
+                files = sorted((src / sdir).glob(pat))
+                if not files:
+                    missing.append(f"{sdir}/{pat}")
+                for f in files:
+                    d = self.out / "Data" / dst / f.name
+                    d.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, d)
+        if missing:
+            print("not found in --plugins-from:", ", ".join(missing))
+
+
+# Ground colours (RGBA) layered over style.json: grass green, yellow taxi lines, blue terminals,
+# red hot spots, sign-style taxiway names. Keys are style.json colour names.
+PALETTE = {
+    "aerodrome": [40, 48, 43], "grass": [44, 70, 47], "ground": [50, 56, 60], "apron": [64, 70, 78],
+    "shoulder": [80, 84, 88], "terminal": [48, 84, 122], "runway": [32, 34, 38],
+    "taxiway": [226, 186, 62], "parking": [205, 175, 95, 190], "holding_position": [255, 72, 40, 230],
+    "hot_spot": [225, 40, 40, 70], "closed": [205, 30, 30, 110], "white": [232, 232, 236],
+    "blue": [90, 160, 240, 170], "orange": [250, 168, 78],
+    "text_parking": [128, 212, 232], "text_taxiway": [250, 214, 80], "text_terminal": [250, 205, 137],
+    "text_runway": [255, 255, 255], "text_holding_position": [255, 96, 72], "text_hot_spot": [255, 96, 72],
+    "black": [24, 24, 26, 230], "bg": [0, 0, 0, 170], "runway_ink": [22, 24, 28],
+}
+ORDER = {"aerodrome": 0, "grass": 1, "ground": 2, "apron": 3, "shoulder": 4, "terminal": 6, "runway": 7,
+         "white": 8, "blue": 9, "orange": 10, "hot_spot": 11, "closed": 12,
+         "parking": 1, "pushback": 1, "taxiway": 2, "holding_position": 3,
+         "text_parking": 1, "text_taxiway": 2, "text_holding_position": 3, "text_hot_spot": 4,
+         "text_terminal": 5, "border_runway": 6, "text_runway": 7}
+OUTLINED = {"terminal", "hot_spot", "closed"}
+# largest view width (NM) a layer is drawn at, for vatSys Ground.xml maps (ground.json carries its own)
+LOD = {"aerodrome": 80, "grass": 30, "ground": 30, "apron": 30, "shoulder": 30, "terminal": 20, "runway": 80,
+       "parking": 2, "taxiway": 12, "holding_position": 6, "hot_spot": 20, "closed": 20, "white": 6, "blue": 6,
+       "orange": 6, "text_parking": 3, "text_taxiway": 6, "text_terminal": 7, "text_runway": 25,
+       "text_holding_position": 4, "text_hot_spot": 25}
+
+
+def hexcol(c):
+    return "".join(f"{v:02X}" for v in (list(c) + [255])[:4])
+
+
+# ES facility code and default visibility range (NM) by callsign suffix
+FACILITY = {"FSS": (7, 1500), "CTR": (6, 600), "APP": (5, 150), "DEP": (5, 150), "TWR": (4, 50),
+            "GND": (3, 20), "DEL": (2, 20), "RMP": (3, 20)}
+
+
+def opposite(r):
+    m = re.fullmatch(r"(\d{2})([LRC]?)", r)
+    if not m:
+        return None
+    n = (int(m.group(1)) + 17) % 36 + 1
+    return f"{n:02d}" + {"L": "R", "R": "L", "C": "C", "": ""}[m.group(2)]
+
+
+SHORT = {
+    "地面 · 机坪": "GND apron", "地面 · 道肩": "GND shoulder", "地面 · 建筑": "GND building",
+    "地面 · 跑道道面": "GND runway", "地面 · 滑行线": "GND taxiway", "地面 · 机位引导线": "GND parking",
+    "地面 · 等待点": "GND holding", "地面 · 道面标线": "GND marking", "地面 · 引导标线": "GND guidance",
+    "地面 · 热点": "GND hotspot", "地面 · 关闭区": "GND closed", "地面 · 跑道编号": "GND rwy names",
+    "地面 · 机位号": "GND stands", "地面 · 滑行道名（全部）": "GND twy names", "地面 · 滑行道名（精选）": "GND twy names main",
+    "地面 · 建筑名": "GND bld names", "塔台 · 跑道道面": "TWR runway", "塔台 · 跑道编号": "TWR rwy names",
+    "进近 · 跑道延长线": "APP centrelines", "进近 · 最低监视引导高度": "APP MVA",
+}
+
+
+HANDOVER_ARR = "交接高度 · "
+DME_FIX = re.compile(r"D\d{3}[A-Z]")
+
+
+FOLDER_EN = {"ACC 区域": "ACC", "TMA 终端": "TMA", "ENR 航路": "ENR", "AD 机场": "AD"}
+LEAF_EN = {
+    "管制区外廓": "FIR boundary", "区域扇区 · 高空": "Sectors high", "区域扇区 · 低空": "Sectors low",
+    "扇区频率": "Sector frequencies", "全部进近扇区": "All APP sectors", "全部塔台扇区": "All TWR sectors",
+    "机场": "Airports", "机场代码 · 主要": "Airport codes (main)", "机场代码 · 全部": "Airport codes (all)",
+    "跑道": "Runways", "导航台": "Navaids", "导航台识别码": "Navaid IDs", "航路点": "Waypoints",
+    "航路点名": "Waypoint names", "航路 · ABGR 区域干线": "Airways ABGR", "航路 · RNAV": "Airways RNAV",
+    "航路 · HJVW 及其他": "Airways HJVW and other",
+}
+
+
+def menu_path(key):
+    """ASCII menu path of a layer (EuroScope menus cannot show Chinese): ENR/Waypoints,
+    Airports/ZBAA/TWR runway, Airports/ZBAA/STAR RNAV/AVBO6J 18L 18R 19"""
+    folder, _, leaf = key.partition("/")
+
+    def en(s):
+        if s in LEAF_EN:
+            return LEAF_EN[s]
+        if s in SHORT:
+            return SHORT[s]
+        if s.endswith(" 边界"):
+            return s[:-3] + " boundary"
+        a = re.sub(r"\s+", " ", s.replace("·", "-").encode("ascii", "ignore").decode()).strip(" -")
+        return a or "map " + layer_id(s)
+    if re.fullmatch(r"[A-Z]{4}", folder):
+        return f"Airports/{folder}/{en(leaf).replace('/', '-')}"
+    if re.fullmatch(r"[A-Z]{4} PROC", folder):
+        kind, _, rest = leaf.partition(" · ")
+        return f"Airports/{folder[:4]}/{kind}/{(rest or kind).replace('/', '-')}"
+    return f"{FOLDER_EN.get(folder, en(folder))}/{en(leaf).replace('/', '-')}"
+
+
+def layer_id(key):
+    """ASCII id of a map layer (ASR files are not UTF-8)"""
+    return hashlib.md5(key.encode("utf-8")).hexdigest()[:8]
+BOUNDARY_NAMES = {"区域扇区 · 高空": "SECTORS high", "区域扇区 · 低空": "SECTORS low",
+                  "全部进近扇区": "SECTORS APP", "全部塔台扇区": "SECTORS TWR", "扇区频率": "SECTORS freq"}
+ALWAYS = "ACC 区域/区域扇区 · 高空"  # high sector lines on every radar screen
+RUNWAY_SURFACE = "/塔台 · 跑道道面"  # airport runway surfaces, opened on area seats
+BACKGROUNDS = ("ASDBackground", "GroundBackground", "Infill")  # radar/ground backgrounds -> black
+
+
+def short_name(n):
+    if n in SHORT:
+        return SHORT[n]
+    return "MAP " + ident(n.encode("ascii", "ignore").decode() or str(abs(hash(n)) % 10000))
+
+
+def asr_text(fn, lines, center, rng, ground=None, elev="0"):
+    half = max(rng, 1) / 2
+    dlat = half / 60
+    dlon = half / (60 * max(0.2, math.cos(math.radians(center[0]))))
+    h = [f"DisplayTypeName:{'Ground Radar display' if ground else 'Standard ES radar screen'}",
+         f"DisplayTypeNeedRadarContent:{0 if ground else 1}", "DisplayTypeGeoReferenced:1",
+         "SECTORFILE:", "SECTORTITLE:", "SHOWC:1", "SHOWSB:0", "BELOW:0", "ABOVE:0",
+         f"LEADER:{-1 if ground else 3}", f"SHOWLEADER:{0 if ground else 1}", "TURNLEADER:0",
+         f"HISTORY_DOTS:{0 if ground else 5}", f"SIMULATION_MODE:{4 if ground else 1}",
+         "DISABLEPANNING:0", "DISABLEZOOMING:0", "DisplayRotation:0", f"TAGFAMILY:{TAG_FAMILY}"]
+    h += lines
+    h.append(f"WINDOWAREA:{center[0] - dlat:.6f}:{center[1] - dlon:.6f}:{center[0] + dlat:.6f}:{center[1] + dlon:.6f}")
+    if ground:
+        h += [f"PLUGIN:Ground Radar plugin:AirportElevation:{elev}", "PLUGIN:Ground Radar plugin:AirportRadius:3",
+              f"PLUGIN:Ground Radar plugin:GroundMode:{ground}"]
+    return "\n".join(h) + "\n"
+
+
+# (dll, draws on radar screens)
+PLUGINS = [("JurinasSector\\JurinasSector.dll", True),  # own: ground map + live sectors
+           ("TopSky\\TopSky.dll", True), ("GRplugin\\GRplugin.dll", True),
+           ("MTEP\\MTEP.dll", True)]  # own: VATPRC API flight plan check (a screen runs the tag functions)
+TWR_PLUGINS = [("RDF\\RDFPlugin.dll", True)]  # transmitting-aircraft bearing line: tower/ground only
+
+SETTINGS_FILES = {
+    "SettingsfileTAGS": "Settings\\Tag.txt", "SettingsfileSYMBOLOGY": "Settings\\Symbology.txt",
+    "performance": "Settings\\AircraftPerformance.txt",
+    "aircraft": "ICAO\\ICAO_Aircraft.txt", "airlines": "ICAO\\ICAO_Airlines.txt",
+    "airports": "ICAO\\ICAO_Airports.txt", "SettingsfilePROFILE": "Settings\\Profile.txt",
+    "SettingsfileSCREEN": "Settings\\Layout.txt",
+    **{f"Settingsfile{k}": "Settings\\Lists.txt" for k in ("SIL", "SEL", "DEP", "ARR", "FP", "CONFLICT", "PILOTING",
+                                                          "ORIGPLANE", "STUP", "TAXIOUT", "TAKEOFF", "ADCS", "TAXIIN")},
+}
+# list items/functions of plugins this package loads; columns of other plugins are dropped
+MTEP = "MTEP by Jurina"
+LIST_PLUGINS = {"", "TopSky plugin", "Ground Radar plugin", MTEP}
+# departure (clearance) list: MTEP route check RT after the callsign, its problems CHK after RFL;
+# left click = details as a message to myself, right click = clear (runway menu first if several)
+MTEP_COLUMNS = {"ACID": f"m_Column:RT:3:1:1:1:2:1:{MTEP}:{MTEP}:{MTEP}:1:0.0",
+                "RFL": f"m_Column:CHK:12:1:2:1:2:1:{MTEP}:{MTEP}:{MTEP}:0:0.0"}
+
+
+def lists_text(src):
+    """The reference package's lists (SIL, SEL and DEP open, as in other ES sectors), without the
+    columns and functions of plugins not loaded here (MTEPlugin, VCH, RouteCheck)."""
+    out = []  # no comment line: EuroScope reads this file as list blocks only
+    block = ""
+    for l in src.read_text(encoding="utf-8", errors="replace").splitlines():
+        if l.strip() and ":" not in l:
+            block = l.strip()  # SIL, SEL, DEP ... END
+        f = l.split(":")
+        if f[0] == "m_Column" and len(f) >= 11:
+            if f[8] not in LIST_PLUGINS:
+                continue  # the item itself comes from a missing plugin
+            for fn, pl in ((5, 9), (6, 10)):
+                if f[pl] not in LIST_PLUGINS:
+                    f[fn], f[pl] = "0", ""
+            l = ":".join(f)
+        out.append(l)
+        if block == "DEP" and f[0] == "m_Column" and f[1] in MTEP_COLUMNS:
+            out.append(MTEP_COLUMNS[f[1]])
+    return "\n".join(out) + "\n"
+
+
+OLD_SERVERS = {"CAN", "sweatbox", "fsd.ceruleanavi.net", "208.68.182.70"}
+
+
+def prf_text(fir, asrs, twr=False, old=""):
+    # every prf is in the FIR folder; asrs are paths from there (ACC\ZBAA_CTR.asr)
+    up, root = "", "\\.."
+    o = [f"Settings\tsector\t{up}\\{fir}.sct"]
+    for i, (p, draws) in enumerate(PLUGINS + (TWR_PLUGINS if twr else [])):
+        o.append(f"Plugins\tPlugin{i}\t{root}\\Data\\Plugins\\{p}")
+        if draws:
+            o += [f"Plugins\tPlugin{i}Display0\tStandard ES radar screen",
+                  f"Plugins\tPlugin{i}Display1\tGround Radar display"]
+    o += [f"Settings\t{k}\t{root}\\Data\\{v}" for k, v in SETTINGS_FILES.items()]
+    for i, a in enumerate(asrs[:9], 1):
+        o.append(f"ASRFastKeys\t{i}\t\\{a}")
+    if asrs:
+        o.append(f"RecentFiles\tRecent1\t\\{asrs[0]}")
+    # keep what EuroScope saved into the profile (session, ATIS, keys), drop what we regenerate
+    mine = {tuple(l.split("\t")[:2]) for l in o}
+    kept = []
+    for l in old.splitlines():
+        k = tuple(l.split("\t")[:2])
+        f = l.split("\t")
+        empty = k[0] == "LastSession" and len(f) > 2 and not f[2].strip()
+        # leftovers of the old private-server setup; a VATSIM server the user picked is kept
+        stale = (k == ("LastSession", "tovatsim") or k == ("Settings", "ipaddr")
+                 or (k == ("LastSession", "server") and len(f) > 2 and f[2].strip() in OLD_SERVERS))
+        # a recent file of the old layout, or of another sector package (an absolute path)
+        moved = "\\ASRs\\" in l or (k[0] == "RecentFiles" and len(f) > 2 and re.match(r"[A-Za-z]:", f[2].strip()))
+        if l.strip() and k not in mine and k[0] not in ("Plugins", "ASRFastKeys") and not empty and not stale and not moved:
+            kept.append(l)
+    # connect dialog defaults, only where EuroScope has not saved its own yet
+    have = {tuple(l.split("\t")[:2]) for l in kept}
+    cs = asrs[0].rsplit(chr(92), 1)[-1][:-4].replace("_GND", "_TWR") if asrs else f"{fir}_OBS"
+    fac = FACILITY.get(cs.rsplit("_", 1)[-1], (0, 300))[0]
+    for k, v in (("callsign", cs), ("facility", str(fac))):
+        if ("LastSession", k) not in have:
+            o.append(f"LastSession\t{k}\t{v}")
+    o.append("LastSession\ttovatsim\t1")
+    o += kept
+    return "\n".join(o) + "\n"
+
+
+CLEAN = False  # --clean: forget what EuroScope saved (session, recent files, opened windows)
+
+
+def read_old(path):
+    if CLEAN:
+        return ""
+    return path.read_bytes().decode(ENC, errors="replace").replace("\r\n", "\n") if path.exists() else ""
+
+
+# ---------------------------------------------------------------- tags
+ROWS = {
+    # vatSys Limited -> untagged, Normal -> tagged, Extended -> detailed (TopSky item codes)
+    "untagged": [[22], [15]],
+    "tagged": [[22, 118], [15, 67, 19, 114]],
+    "detailed": [[22, 71], [15, 67, 43, 40], [79, 69], [233]],
+}
+ROW1_EXTRA = {"tagged": [261], "detailed": [261]}
+
+
+def build_tags():
+    src = (HERE / "templates" / "TopSky_SetupA_Tags.txt").read_text(encoding="utf-8").splitlines()
+    funcs, widths = {}, {}
+    for l in src:
+        if l.startswith("TAGITEM:"):
+            f = l.split(":")
+            code = int(f[1])
+            if f[7] == "TopSky plugin":
+                widths.setdefault(code, f[8])
+                if (f[5] != "0" or f[6] != "0") and code not in funcs:
+                    funcs[code] = (f[5], f[6], f[10], f[11])
+    for code in (19, 43):  # CFL: same click functions as TopSky's CFL/PEL item (open CFL menu)
+        funcs.setdefault(code, funcs.get(51, ("0", "0", "", "")))
+    types, cur = [], None
+    for l in src[2:]:
+        if l.startswith("TAGTYPE:"):
+            cur = [l, []]
+            types.append(cur)
+        elif l.startswith("TAGITEM:"):
+            cur[1].append(l)
+
+    def item(code, first, bold=False):
+        lf, rf, lp, rp = funcs.get(code, ("0", "0", "", ""))
+        return (f"TAGITEM:{code}::{1 if bold else 0}:{0 if first else 1}:{lf}:{rf}:TopSky plugin:"
+                f"{widths.get(code, '0')}:1:{lp}:{rp}:1")
+
+    out = ["TAGS", f"TAGFAMILY:{TAG_FAMILY}"]
+    newline = "TAGITEM:0::0:0:0:0::0:1:::1"
+    for head, items in types:
+        codes = [int(i.split(":")[1]) for i in items]
+        level = ("detailed" if 78 in codes else "tagged" if 72 in codes and len(items) > 50
+                 else "untagged" if 72 in codes else None)
+        if level is None:
+            out += [head] + items
+            continue
+        row1 = items[:codes.index(0)]
+        tail_at = next((i for i, l in enumerate(items) if l.split(":")[1] == "33" and l.split(":")[7] == ""), len(items))
+        tail = items[tail_at:]
+        body = row1 + [item(c, False) for c in ROW1_EXTRA.get(level, [])]
+        for row in ROWS[level]:
+            body.append(newline)
+            body += [item(c, i == 0, bold=(c == 22)) for i, c in enumerate(row)]
+        out += [head] + body + tail
+    return "\n".join(out) + "\n"
+
+
+# FIR outline stands out, sector lines thin, airways solid hairlines (vatSys look)
+WIDTH = {"ARTCC boundary:line": "2", "ARTCC high boundary:line": "1", "ARTCC low boundary:line": "1",
+         "High airways:line": "1", "Low airways:line": "1", "Sids:line": "1", "Stars:line": "1",
+         "Runways:centerline": "2"}
+
+
+# JurinasSector's own colours, all from the vatSys palette: name -> (vatSys colour, alpha)
+PLUGIN_COLOURS = {
+    "Own": ("Announced", 255),                       # own airspace
+    "Hue0": ("Preactive", 255), "Hue1": ("ApproachOther", 255), "Hue2": ("UserMap", 255),
+    "Hue3": ("GroundDeparture", 255), "Hue4": ("Route", 255), "Hue5": ("DeparturePath", 255),
+    "Hue6": ("PRDArea", 255), "Hue7": ("StaticTools", 255),   # other controllers' airspace
+    "LabelText": ("InteractiveText", 255), "LabelPlate": ("WindowBackground", 215),
+    "ButtonText": ("InteractiveText", 255), "ButtonPlate": ("WindowBackground", 230),
+    "ButtonEdge": ("WindowButtonSelected", 255),
+    "Halo": ("ASDBackground", 170),
+    "ProcFix": ("AirportText", 255), "ProcName": ("ApproachPath", 255),
+    "Handover": ("SectorFreq", 255),
+}
+
+
+def plugin_colours(col):
+    o = ["# JurinasSector colours from the vatSys palette (Colours.xml): name RRGGBBAA"]
+    for name, (vc, a) in PLUGIN_COLOURS.items():
+        if vc in col:
+            o.append(f"{name}\t{''.join(f'{x:02X}' for x in col[vc][:3])}{a:02X}")
+    return "\n".join(o) + "\n"
+
+
+def build_symbology(col):
+    base = (HERE / "templates" / "Symbology_base.txt").read_text(encoding="utf-8").splitlines()
+    pick = {
+        "Airports:symbol": "AirportMark", "Airports:name": "AirportText",
+        "Low airways:line": "AirwayLine", "Low airways:name": "AirwayText",
+        "High airways:line": "AirwayMain", "High airways:name": "AirwayText",
+        "Fixes:symbol": "FixMark", "Fixes:name": "FixText",
+        "VORs:symbol": "NavaidMark", "VORs:name": "NavaidText", "VORs:frequency": "NavaidText",
+        "NDBs:symbol": "NavaidMark", "NDBs:name": "NavaidText", "NDBs:frequency": "NavaidText",
+        "Sids:line": "DeparturePath", "Stars:line": "ArrivalPath",
+        "ARTCC boundary:line": "AreaPerimeter", "ARTCC high boundary:line": "SectorHigh",
+        "ARTCC low boundary:line": "SectorLow",
+        "Runways:centerline": "RunwayMark", "Runways:extended centerline": "Centreline", "Runways:name": "RunwayMark",
+        "Datablock:non concerned": "NonJurisdictionLabel", "Datablock:notified": "Announced",
+        "Datablock:assumed": "Jurisdiction", "Datablock:transfer to me initiated": "Handover",
+        "Datablock:redundant": "PostJurisdiction", "Datablock:emergency": "Emergency",
+        "Datablock:information": "CFLHighlight", "Other:freetext": "GenericText",
+        "Sector:active sector background": "Infill",
+        "Sector:inactive sector background": "ASDBackground",
+        # lists, menus, chat, controller and METAR lists: the vatSys window colours instead of ES grey
+        "Datablock:AC list background": "WindowBackground", "Datablock:AC list selected background": "WindowButtonSelected",
+        "Datablock:detailed background": "WindowBackground", "Datablock:active item background": "WindowButtonDepressed",
+        "Other:list header": "NonInteractiveText", "Other:list title bar": "InteractiveText",
+        "Other:normal menu item": "GenericText", "Other:disabled menu item": "GhostJurisdiction",
+        "Chat:text": "GenericText", "Chat:background": "WindowBackground",
+        "Chat:name normal": "NonInteractiveText", "Chat:name unread": "Handover",
+        "Controller:normal": "GenericText", "Controller:breaking": "Warning", "Controller:timeout": "NonJurisdiction",
+        "Metar:normal": "GenericText", "Metar:modified": "Handover", "Metar:timeout": "NonJurisdiction",
+    }
+    out = []
+    for l in base:
+        f = l.split(":")
+        k = ":".join(f[:2])
+        if len(f) >= 7 and k in pick and pick[k] in col:
+            f[2] = str(es_colour(col[pick[k]]))
+        if len(f) >= 7 and k in WIDTH:  # fields: colour:size:line width:line style:align
+            f[4] = WIDTH[k]
+        l = ":".join(f)
+        out.append(l)
+    return "\n".join(out) + "\n"
+
+
+def topsky_settings(col):
+    def c(n):
+        return ",".join(map(str, col[n]))
+    return f"""; TopSky settings - generated by tools/build_es.py
+; Metric levels as in the vatSys LevelTools labels: 4-digit metres/10 (0890), ground speed in km/h
+Setup_COOPANS=0
+System_MetricUnits_Altitude=1
+System_MetricFL=1
+System_MetricPrimary=1
+System_MetricUnits_Speed=1
+System_MetricUnits_Distance=0
+Label_MetricAlt_Digits=4
+Airspace_RVSM_Max=41100
+
+; display: Bahnschrift (built into Windows 10/11) for windows and maps, Consolas for fixed-width fields
+System_GUI_Font_1=Bahnschrift
+System_GUI_Font_1_Size=13
+System_GUI_Font_2=Bahnschrift SemiBold
+System_GUI_Font_2_Size=13
+System_GUI_Font_Fixed_1=Consolas
+System_GUI_Font_Fixed_1_Size=12
+Maps_Font=Bahnschrift
+Maps_FontSize=13
+FlightLeg_Font=Bahnschrift
+FlightLeg_FontSize=13
+TextNotes_Font=Bahnschrift
+Vector_QDM_Font=Bahnschrift
+Vector_AHDG_Font=Bahnschrift
+System_GUI_Scale_Screen=1.1
+System_GUI_Scale_Windows=1.1
+System_TrueColorMode=1
+RwyAppLines_Auto=0
+Color_WM_Bg={c('WindowBackground')}
+Color_WM_Fg={c('InteractiveText')}
+
+Color_WM_Border={c('WindowButtonSelected')}
+Color_WM_Active_Fg={c('HighlightedText')}
+
+; label states as vatSys: own white, inbound handover cyan, handover amber, handed off grey
+Color_Background={c('ASDBackground')}
+Color_Foreground={c('GenericText')}
+Color_Assumed={c('Jurisdiction')}
+Color_Concerned={c('Announced')}
+Color_Informed={c('Announced')}
+Color_Coordination={c('Handover')}
+Color_Redundant={c('PostJurisdiction')}
+Color_Unconcerned={c('NonJurisdictionLabel')}
+Color_Potential={c('Preactive')}
+Color_Unknown={c('GhostJurisdiction')}
+Color_Track_Default={c('NonJurisdiction')}
+Color_Track_Highlight={c('IdentFlash')}
+Color_Field_Highlight={c('CFLHighlight')}
+Color_Information={c('CFLHighlight')}
+Color_Selected={c('HighlightedText')}
+Color_Flight_Leg={c('Route')}
+Color_Heading_Vector={c('DynamicTools')}
+Color_QDM={c('StaticTools')}
+Color_Warning={c('Warning')}
+Color_Warning_FL={c('Warning')}
+Color_Urgency={c('Emergency')}
+Color_Urgency_FL={c('Emergency')}
+"""
+
+
+GR_SETTINGS = """; Ground Radar plugin settings - generated by tools/build_es.py
+GroundLabel_Font=Bahnschrift SemiBold
+GroundLabel_FontSize=15
+AppLabel_Font=Bahnschrift SemiBold
+Maps_Font=Bahnschrift
+Maps_FontSize=14
+GroundLabel_Transparency_Bg=200
+System_GroundMode_AltFilter_AAL=5000
+RawVideo=1
+RawVideo_Brightness=100
+RawVideo_Afterglow=50
+Track_PredictionLine_APP=1
+Track_PredictionLine_TWR=1
+Label=GND:DEP:0:DRWY,0,0:ALRT,0,1
+Label=GND:DEP:1:CALLSIGN,0,0
+Label=GND:DEP:2:ATYP,0,0:WTC,0,1
+Label=GND:ARR:0:ARWY,0,0:ALRT,0,1
+Label=GND:ARR:1:CALLSIGN,0,0
+Label=GND:ARR:2:ATYP,0,0:WTC,0,1
+Label=APP:DEP:0:DRWY,0,0:ALRT,0,1
+Label=APP:DEP:1:CALLSIGN,0,0
+Label=APP:DEP:2:ATYP,0,0:WTC,0,1
+Label=APP:DEP:3:AFL,0,0:GS,0,1
+Label=APP:ARR:0:ARWY,0,0:ALRT,0,1
+Label=APP:ARR:1:CALLSIGN,0,0
+Label=APP:ARR:2:ATYP,0,0:WTC,0,1
+Label=APP:ARR:3:AFL,0,0:GS,0,1
+"""
+
+
+def gr_colours(col):
+    """Ground label colours as the vatSys ground labels: departures green, arrivals blue, local amber."""
+    pick = {"Color_Departure": "GroundDeparture", "Color_Arrival": "GroundArrival", "Color_Unknown": "GroundUnknown",
+            "Color_Background": "GroundBackground", "Color_Warning": "Warning", "Color_Caution": "DynamicTools",
+            "Color_Selected": "HighlightedText", "Color_RawVideo": "NonJurisdiction",
+            "Color_RawVideoHistory": "GhostJurisdiction", "Color_Runway": "GroundRunway",
+            "Color_WBackground": "WindowBackground", "Color_WForeground": "InteractiveText",
+            "Color_WTitleBar": "WindowButtonSelected", "Color_WTitleText": "HighlightedText",
+            "Color_SelectedLabelFill_Gnd": "WindowButtonSelected", "Color_SelectedLabelBorder_Gnd": "HighlightedText"}
+    return "".join(f"{k}={','.join(map(str, col[v]))}\n" for k, v in pick.items() if v in col)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--vatsys", default="G:/vatSys/my-sector")
+    ap.add_argument("--navdata", default=str(HOME / "Documents" / "vatSys Files" / "NavData"))
+    ap.add_argument("--ground", default=str(HOME / "Documents" / "Downloads" / "ground.json"))
+    ap.add_argument("--style", default=str(HOME / "Documents" / "Downloads" / "style.json"))
+    ap.add_argument("--out", default=str(HERE.parent))
+    ap.add_argument("--fir", nargs="*", default=FIRS)
+    ap.add_argument("--plugins-from", default="J:/EuroScope/Sector-main",
+                    help="package to copy plugin DLLs, ICAO tables and transition levels from")
+    ap.add_argument("--clean", action="store_true",
+                    help="start from scratch: drop what EuroScope saved into the prfs (session, ATIS, recent "
+                         "files) and its runway selections (.rwy)")
+    args = ap.parse_args()
+    # EuroScope keeps the plugin DLLs and sector files open, and writes its prf back when it closes
+    running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq EuroScope.exe", "/NH"],
+                             capture_output=True, text=True, errors="replace").stdout
+    if "EuroScope.exe" in running:
+        sys.exit("EuroScope is running: close it first")
+    global CLEAN
+    CLEAN = args.clean
+    if CLEAN:
+        for fir in args.fir:
+            for f in (Path(args.out) / fir).glob("*.rwy"):
+                f.unlink()
+    b = Builder(args)
+    for fir in b.a.fir:
+        s = b.build_fir(fir)
+        print(f"{fir}: airports {len(s.airports)} runways {len(s.runways)} fixes {len(s.fixes)} "
+              f"vor {len(s.vors)} ndb {len(s.ndbs)} sid {len(s.sids)} star/iap {len(s.stars)} "
+              f"regions {len(s.regions)} geo {sum(map(len, s.geo.values()))} positions {len(s.positions)} "
+              f"sidsstars {len(s.sidsstars)}")
+    b.write_shared()
+    if b.unresolved:
+        lines = [f"{fir}\t{name}\t{n}" for (fir, name), n in sorted(b.unresolved.items())]
+        (Path(b.a.out) / "tools" / "unresolved.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"unresolved names: {len(b.unresolved)} (tools/unresolved.txt)")
+
+
+if __name__ == "__main__":
+    main()

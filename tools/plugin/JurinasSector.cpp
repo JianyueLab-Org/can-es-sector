@@ -1,0 +1,1375 @@
+// JurinasSector - EuroScope plugin for jurinas-sector.
+//
+//  * Ground map: draws ground.txt (built by tools/build_es.py from ground.json/style.json and
+//    vatSys Ground.xml) with real alpha and anti-aliasing, below the targets.
+//  * Live sectors: colours each vatSys sector by the controller holding it, the way vatSys
+//    OnlineSectors does: a controller sits on the sector whose frequency they use; an unstaffed
+//    sector falls to whoever holds the sector listing it (ResponsibleSectors), up the chain.
+//
+//  * Set active for arrival in EuroScope's runway dialog: the airport's arrival handover altitudes
+//    (handover.txt, vatSys 交接高度 · ICAO) and the STARs of its active arrival runways (procs.txt).
+//
+//  * Map layers: every vatSys map (maps/<FIR>.txt: lines, fills, texts, fix/navaid symbols) is drawn
+//    here instead of by EuroScope, into its cached background bitmap. The ASR names the FIR and the
+//    open layers; the MAPS button (top right) or .jmap opens the layer menu.
+//
+// Commands (per radar screen, saved in the ASR):  .jsec  live sectors on/off   .jgnd  ground map on/off
+//                                                 .jhdo  arrival handover altitudes   .jstar  STARs
+//                                                 .jmap  map layer menu
+//
+// Data files sit next to the DLL. Build: tools/plugin/build.bat (x86, MSVC).
+
+#define NOMINMAX
+#include <windows.h>
+#include <algorithm>
+namespace Gdiplus { using std::min; using std::max; }
+#include <gdiplus.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <functional>
+#include "EuroScopePlugIn.h"
+
+using namespace EuroScopePlugIn;
+namespace G = Gdiplus;
+
+static const char* NAME = "JurinasSector";
+
+// ------------------------------------------------------------------ data
+struct LL { double lat, lon; };
+
+// Compact drawing store, shared by the ground map and the map layers: points are float offsets
+// from the store's reference (exact to centimetres), colours packed ARGB, texts pooled; an item
+// owns no allocation, so a quarter of a million ground items stay in a few MB.
+struct Item {
+    char kind;              // F polygon, L line, T text, S symbol
+    char flag;              // F, T: has c2 | L: dashed | S: f fix, v VOR, n NDB, a airport
+    float lod;              // largest view width (NM) it is drawn at; 0 = any
+    float size;             // L: width, T: font size
+    G::ARGB c1, c2;         // F: fill, outline | L, S: colour | T: colour, plate
+    uint32_t p0, np;        // points pts[2*p0 .. 2*(p0+np))
+    int32_t text;           // texts index, or -1
+    float box[4];           // offsets: lat0, lon0, lat1, lon1
+};
+struct Store {
+    double rlat = 0, rlon = 0;
+    std::vector<float> pts;
+    std::vector<std::wstring> texts;
+    std::vector<Item> items;
+
+    // p are absolute unless `offsets`
+    void add(Item it, const std::vector<struct LL>& p, bool offsets, const std::string* text = nullptr) {
+        if (p.empty()) return;
+        it.p0 = (uint32_t)(pts.size() / 2);
+        it.np = (uint32_t)p.size();
+        it.box[0] = it.box[1] = 1e9f;
+        it.box[2] = it.box[3] = -1e9f;
+        for (auto& q : p) {
+            float a = (float)(offsets ? q.lat : q.lat - rlat), o = (float)(offsets ? q.lon : q.lon - rlon);
+            pts.push_back(a);
+            pts.push_back(o);
+            it.box[0] = std::min(it.box[0], a); it.box[1] = std::min(it.box[1], o);
+            it.box[2] = std::max(it.box[2], a); it.box[3] = std::max(it.box[3], o);
+        }
+        it.text = -1;
+        if (text) { it.text = (int32_t)texts.size(); texts.push_back(widenUtf8(*text)); }
+        items.push_back(it);
+    }
+    static std::wstring widenUtf8(const std::string& s) {
+        int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+        std::wstring w(n, 0);
+        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
+        return w;
+    }
+    void shrink() { pts.shrink_to_fit(); texts.shrink_to_fit(); items.shrink_to_fit(); }
+};
+struct GAirport { std::string icao; double lat0, lon0, lat1, lon1; Store s; };
+
+// map layers of one FIR (maps/<FIR>.txt), loaded when a screen first asks for that FIR
+struct Layer { std::string id, name, menu; uint32_t i0 = 0, i1 = 0; };  // menu: ASCII path, "ENR/Waypoints"
+struct FirMap { Store s; std::vector<Layer> layers; std::map<std::string, int> byId; };
+
+struct Sector {
+    std::string id, callsign, key, prefix;
+    int khz = 0;
+    int parent = -1;
+    int layer = 0;      // 0 area, 1 approach, 2 tower: drawn in this order
+    std::vector<std::vector<LL>> polys;
+};
+
+struct Handover { std::string icao; LL at; std::wstring text; };
+struct Proc {
+    std::string icao, name;
+    std::vector<std::string> rwys;  // empty: any runway
+    G::Color col;
+    std::vector<std::vector<LL>> lines;
+    std::vector<std::pair<LL, std::wstring>> labels;
+};
+
+static std::vector<GAirport> g_ground;
+static std::vector<Sector> g_sectors;
+static std::vector<Handover> g_handover;
+static std::vector<Proc> g_procs;
+static std::map<std::string, std::unique_ptr<FirMap>> g_maps;
+class Type;
+static std::unique_ptr<Type> g_type;  // released before GDI+ shuts down
+static std::string g_dir;
+static ULONG_PTR g_gdip = 0;
+
+static std::vector<std::string> split(const std::string& s, char d) {
+    std::vector<std::string> out;
+    size_t a = 0, b;
+    while ((b = s.find(d, a)) != std::string::npos) { out.push_back(s.substr(a, b - a)); a = b + 1; }
+    out.push_back(s.substr(a));
+    return out;
+}
+
+static std::vector<LL> parsePts(const std::string& s) {
+    std::vector<LL> v;
+    const char* p = s.c_str();
+    while (*p) {
+        char* e;
+        double la = strtod(p, &e);
+        if (e == p || *e != ',') break;
+        double lo = strtod(e + 1, &e);
+        v.push_back({ la, lo });
+        p = (*e == ';') ? e + 1 : e;
+        if (*e != ';') break;
+    }
+    return v;
+}
+
+static bool parseCol(const std::string& s, G::Color& c) {
+    if (s.size() < 8 || s == "-") return false;
+    unsigned v = strtoul(s.c_str(), nullptr, 16);
+    c = G::Color((BYTE)(v & 255), (BYTE)(v >> 24), (BYTE)((v >> 16) & 255), (BYTE)((v >> 8) & 255));
+    return true;
+}
+
+static std::wstring widen(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    std::wstring w(n, 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
+    return w;
+}
+
+// ------------------------------------------------------------------ type
+// Labels are drawn as glyph outlines: Segoe UI Variable Text Semibold (Windows 11, cut for small
+// sizes; Segoe UI Semibold before that), a soft dark halo when there is no plate, and rounded
+// plates with a hairline edge for sign-style labels. One instance for the plugin (g_type), so the
+// font is looked up once and rendered labels are shared by every screen.
+class Type {
+public:
+    Type() {
+        for (const wchar_t* n : { L"Segoe UI Variable Text Semibold", L"Segoe UI Semibold", L"Segoe UI" }) {
+            fam_.reset(new G::FontFamily(n));
+            if (fam_->IsAvailable()) break;
+            fam_.reset();
+        }
+        if (!fam_) fam_.reset(G::FontFamily::GenericSansSerif()->Clone());
+        fmt_.reset(G::StringFormat::GenericTypographic()->Clone());
+        fmt_->SetAlignment(G::StringAlignmentCenter);
+        fmt_->SetLineAlignment(G::StringAlignmentCenter);
+        fmt_->SetFormatFlags(fmt_->GetFormatFlags() | G::StringFormatFlagsNoClip);
+    }
+
+    // text centred on `at`; a plate when `plate` has alpha, otherwise a halo
+    // with left, `at` is the left end of the text instead of its centre.
+    // Each label is rendered once into a small bitmap and then only copied, 1:1 on whole pixels.
+    void draw(G::Graphics& g, const std::wstring& text, G::PointF at, float size, G::Color fg, G::Color plate,
+              bool left = false) {
+        if (text.empty()) return;
+        const Sprite* s = sprite(text, size, fg, plate);
+        if (!s) return;
+        float cx = left ? at.X + s->halfW : at.X;
+        g.DrawImage(s->bmp.get(), (INT)lroundf(cx - s->ox), (INT)lroundf(at.Y - s->oy), s->w, s->h);
+    }
+
+    void clear() { sprites_.clear(); }
+    void setHalo(G::Color c) { halo_ = c; sprites_.clear(); }
+
+private:
+    struct Sprite { std::unique_ptr<G::Bitmap> bmp; float ox, oy, halfW; INT w, h; };
+
+    const Sprite* sprite(const std::wstring& text, float size, G::Color fg, G::Color plate) {
+        wchar_t k[48];
+        swprintf(k, 48, L"\x1f%d %08X %08X", (int)lroundf(size * 4), (unsigned)fg.GetValue(), (unsigned)plate.GetValue());
+        std::wstring key = text + k;
+        auto it = sprites_.find(key);
+        if (it != sprites_.end()) return &it->second;
+        if (sprites_.size() > 2500) sprites_.clear();   // keeps the cache to a few MB
+
+        G::GraphicsPath path;
+        path.AddString(text.c_str(), -1, fam_.get(), G::FontStyleRegular, size, G::PointF(0, 0), fmt_.get());
+        G::RectF b;
+        path.GetBounds(&b);
+        if (b.Width <= 0) return nullptr;
+        // vertical placement by the cap height, so every plate of one size has the same height
+        bool oneLine = text.find(L'\n') == std::wstring::npos;
+        float top = b.Y, bot = b.Y + b.Height;
+        if (oneLine) { const Cap& c = cap(size); top = c.top; bot = c.bot; }
+        G::Matrix m;   // the label's centre to (0, 0)
+        m.Translate(-(b.X + b.Width / 2), -(top + bot) / 2);
+        path.Transform(&m);
+        float w = b.Width, h = bot - top;
+
+        G::RectF ext;
+        std::unique_ptr<G::GraphicsPath> rr;
+        G::Pen halo(halo_, std::max(2.2f, size * 0.24f));
+        halo.SetLineJoin(G::LineJoinRound);
+        if (plate.GetA() > 0) {
+            float px = size * 0.38f, py = size * 0.26f;
+            G::RectF r(-w / 2 - px, -h / 2 - py, w + 2 * px, h + 2 * py);
+            rr.reset(new G::GraphicsPath);
+            rounded(*rr, r, std::min(size * 0.22f, r.Height / 2));
+            ext = r;
+            G::RectF pb;
+            path.GetBounds(&pb);
+            G::RectF::Union(ext, ext, pb);
+        } else {
+            path.GetBounds(&ext, nullptr, &halo);
+        }
+        ext.Inflate(2, 2);
+        Sprite s;
+        s.w = (INT)ceilf(ext.Width);
+        s.h = (INT)ceilf(ext.Height);
+        s.ox = -ext.X;
+        s.oy = -ext.Y;
+        s.halfW = w / 2;
+        s.bmp.reset(new G::Bitmap(s.w, s.h, PixelFormat32bppPARGB));
+        {
+            G::Graphics bg(s.bmp.get());
+            bg.SetSmoothingMode(G::SmoothingModeAntiAlias);
+            bg.SetPixelOffsetMode(G::PixelOffsetModeHighQuality);
+            bg.TranslateTransform(s.ox, s.oy);
+            if (rr) {
+                G::SolidBrush pb(plate);
+                bg.FillPath(&pb, rr.get());
+                bool lightPlate = plate.GetR() + plate.GetG() + plate.GetB() > 3 * 150;
+                if (!lightPlate) {
+                    G::Pen edge(G::Color(72, fg.GetR(), fg.GetG(), fg.GetB()), 1.0f);
+                    bg.DrawPath(&edge, rr.get());
+                }
+            } else {
+                bg.DrawPath(&halo, &path);
+            }
+            G::SolidBrush fb(fg);
+            bg.FillPath(&fb, &path);
+        }
+        return &(sprites_[key] = std::move(s));
+    }
+
+    std::unordered_map<std::wstring, Sprite> sprites_;
+    G::Color halo_ = G::Color(150, 8, 10, 12);
+    struct Cap { float top, bot; };
+    const Cap& cap(float size) {
+        int k = (int)lround(size * 4);
+        auto it = caps_.find(k);
+        if (it != caps_.end()) return it->second;
+        G::GraphicsPath p;
+        p.AddString(L"H", -1, fam_.get(), G::FontStyleRegular, size, G::PointF(0, 0), fmt_.get());
+        G::RectF b;
+        p.GetBounds(&b);
+        return caps_[k] = { b.Y, b.Y + b.Height };
+    }
+    static void rounded(G::GraphicsPath& p, const G::RectF& r, float rad) {
+        float d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.X + r.Width - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Y + r.Height - d, d, d, 90, 90);
+        p.CloseFigure();
+    }
+    std::unique_ptr<G::FontFamily> fam_;
+    std::unique_ptr<G::StringFormat> fmt_;
+    std::map<int, Cap> caps_;
+};
+
+// VATSIM callsigns compared without relief underscores: ZBAA_E__CTR = ZBAA_E_CTR
+static std::string keyOf(const std::string& cs) {
+    std::string k;
+    for (char ch : cs) {
+        char u = (char)toupper((unsigned char)ch);
+        if (u == '_' && (k.empty() || k.back() == '_')) continue;
+        k += u;
+    }
+    while (!k.empty() && k.back() == '_') k.pop_back();
+    return k;
+}
+
+static void parseItem(Store& s, const std::vector<std::string>& t, bool lod, bool offsets);
+
+static void loadGround(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.empty() || l[0] == '#') continue;
+        auto t = split(l, '\t');
+        if (t[0] == "A" && t.size() >= 6) {
+            g_ground.push_back({ t[1], atof(t[2].c_str()), atof(t[3].c_str()), atof(t[4].c_str()), atof(t[5].c_str()), {} });
+            continue;
+        }
+        if (g_ground.empty()) continue;
+        GAirport& ap = g_ground.back();
+        if (ap.s.items.empty() && ap.s.pts.empty()) { ap.s.rlat = ap.lat0; ap.s.rlon = ap.lon0; }
+        parseItem(ap.s, t, true, false);
+    }
+    for (auto& a : g_ground) a.s.shrink();
+}
+
+// one F / L / T / S line into a store; `lod` lines (ground.txt) carry the view width after the kind
+static void parseItem(Store& s, const std::vector<std::string>& t, bool lod, bool offsets) {
+    Item it{};
+    it.kind = t[0][0];
+    size_t k = 1;
+    if (lod) { if (t.size() < 2) return; it.lod = (float)atof(t[k++].c_str()); }
+    G::Color c1, c2;
+    auto has = [&](size_t n) { return t.size() >= k + n; };
+    if (it.kind == 'F' && has(3)) {
+        parseCol(t[k], c1);
+        it.flag = parseCol(t[k + 1], c2) ? 1 : 0;
+        it.c1 = c1.GetValue(); it.c2 = c2.GetValue();
+        s.add(it, parsePts(t[k + 2]), offsets);
+    } else if (it.kind == 'F' && has(2)) {      // map layers: F colour pts
+        parseCol(t[k], c1);
+        it.c1 = c1.GetValue();
+        s.add(it, parsePts(t[k + 1]), offsets);
+    } else if (it.kind == 'L' && has(4)) {
+        parseCol(t[k], c1);
+        it.c1 = c1.GetValue();
+        it.size = (float)atof(t[k + 1].c_str());
+        it.flag = t[k + 2] == "1";
+        s.add(it, parsePts(t[k + 3]), offsets);
+    } else if (it.kind == 'T' && lod && has(5)) {   // ground: T lod colour size bg pt text
+        parseCol(t[k], c1);
+        it.size = (float)atof(t[k + 1].c_str());
+        it.flag = parseCol(t[k + 2], c2) ? 1 : 0;
+        it.c1 = c1.GetValue(); it.c2 = c2.GetValue();
+        s.add(it, parsePts(t[k + 3]), offsets, &t[k + 4]);
+    } else if (it.kind == 'T' && !lod && has(4)) {  // map: T colour size pt text
+        parseCol(t[k], c1);
+        it.size = (float)atof(t[k + 1].c_str());
+        it.c1 = c1.GetValue();
+        s.add(it, parsePts(t[k + 2]), offsets, &t[k + 3]);
+    } else if (it.kind == 'S' && has(3)) {
+        it.flag = t[k][0];
+        parseCol(t[k + 1], c1);
+        it.c1 = c1.GetValue();
+        s.add(it, parsePts(t[k + 2]), offsets);
+    }
+}
+
+static FirMap* loadMap(const std::string& fir) {
+    auto it = g_maps.find(fir);
+    if (it != g_maps.end()) return it->second.get();
+    std::unique_ptr<FirMap> m(new FirMap);
+    std::ifstream f(g_dir + "maps\\" + fir + ".txt", std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.empty() || l[0] == '#') continue;
+        auto t = split(l, '\t');
+        if (t[0] == "R" && t.size() >= 3) {
+            m->s.rlat = atof(t[1].c_str());
+            m->s.rlon = atof(t[2].c_str());
+        } else if (t[0] == "Y" && t.size() >= 3) {
+            if (!m->layers.empty()) m->layers.back().i1 = (uint32_t)m->s.items.size();
+            Layer y;
+            y.id = t[1];
+            y.name = t[2];
+            y.menu = t.size() >= 4 ? t[3] : t[1];
+            y.i0 = y.i1 = (uint32_t)m->s.items.size();
+            m->byId[y.id] = (int)m->layers.size();
+            m->layers.push_back(y);
+        } else if (!m->layers.empty()) {
+            parseItem(m->s, t, false, true);
+        }
+    }
+    if (!m->layers.empty()) m->layers.back().i1 = (uint32_t)m->s.items.size();
+    m->s.shrink();
+    FirMap* p = m.get();
+    g_maps[fir] = std::move(m);
+    return p;
+}
+
+static void loadSectors(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    std::vector<std::string> parents;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.empty() || l[0] == '#') continue;
+        auto t = split(l, '\t');
+        if (t[0] == "S" && t.size() >= 5) {
+            Sector s;
+            s.id = t[1];
+            s.callsign = t[2] == "-" ? "" : t[2];
+            s.key = keyOf(s.callsign);
+            s.prefix = s.key.substr(0, s.key.find('_'));
+            s.khz = (int)lround(atof(t[3].c_str()) * 1000);
+            const std::string& k = s.key;
+            auto ends = [&](const char* x) { size_t n = strlen(x); return k.size() >= n && k.compare(k.size() - n, n, x) == 0; };
+            s.layer = ends("_CTR") || ends("_FSS") ? 0 : ends("_TWR") ? 2 : 1;
+            g_sectors.push_back(s);
+            parents.push_back(t[4]);
+        } else if (t[0] == "B" && t.size() >= 2 && !g_sectors.empty()) {
+            auto p = parsePts(t[1]);
+            if (p.size() >= 3) g_sectors.back().polys.push_back(p);
+        }
+    }
+    std::map<std::string, int> idx;
+    for (int i = 0; i < (int)g_sectors.size(); i++) idx[g_sectors[i].id] = i;
+    for (int i = 0; i < (int)g_sectors.size(); i++) {
+        auto it = idx.find(parents[i]);
+        if (it != idx.end() && it->second != i) g_sectors[i].parent = it->second;
+    }
+}
+
+// arrival handover altitudes: H icao lat,lon text ("FIX ARR A>B 5100M | ARR ..." -> one line each)
+static void loadHandover(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        auto t = split(l, '\t');
+        if (t.size() < 4 || t[0] != "H") continue;
+        auto p = parsePts(t[2]);
+        if (p.empty()) continue;
+        std::string s = t[3];
+        for (size_t k; (k = s.find(" | ")) != std::string::npos; ) s.replace(k, 3, "\n");
+        g_handover.push_back({ t[1], p[0], widen(s) });
+    }
+}
+
+// STARs: P icao name runways colour | L lat,lon;... | X lat,lon text
+static void loadProcs(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        auto t = split(l, '\t');
+        if (t[0] == "P" && t.size() >= 5) {
+            Proc p;
+            p.icao = t[1];
+            p.name = t[2];
+            if (t[3] != "-") p.rwys = split(t[3], ' ');
+            if (!parseCol(t[4], p.col)) p.col = G::Color(255, 200, 200, 200);
+            g_procs.push_back(std::move(p));
+        } else if (g_procs.empty()) {
+            continue;
+        } else if (t[0] == "L" && t.size() >= 2) {
+            auto pts = parsePts(t[1]);
+            if (pts.size() >= 2) g_procs.back().lines.push_back(std::move(pts));
+        } else if (t[0] == "X" && t.size() >= 3) {
+            auto pts = parsePts(t[1]);
+            if (!pts.empty()) g_procs.back().labels.push_back({ pts[0], widen(t[2]) });
+        }
+    }
+}
+
+// ------------------------------------------------------------------ live coverage
+struct Holder { std::string key, callsign; int khz; bool me; };
+
+// ------------------------------------------------------------------ colours
+// colours.txt (from the vatSys palette, written by the build): name RRGGBBAA; defaults if missing
+static std::map<std::string, G::ARGB> g_col;
+static void loadColours(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        auto t = split(l, '\t');
+        G::Color c;
+        if (t.size() >= 2 && l[0] != '#' && parseCol(t[1], c)) g_col[t[0]] = c.GetValue();
+    }
+}
+static G::Color col(const char* name, G::Color def) {
+    auto it = g_col.find(name);
+    return it == g_col.end() ? def : G::Color(it->second);
+}
+static G::Color ownColour() { return col("Own", G::Color(255, 79, 195, 179)); }
+static G::Color hue(int i) {
+    static const G::Color def[] = {
+        G::Color(255, 122, 146, 196), G::Color(255, 196, 156, 98), G::Color(255, 166, 124, 184),
+        G::Color(255, 120, 172, 118), G::Color(255, 198, 118, 118), G::Color(255, 104, 166, 190),
+        G::Color(255, 186, 176, 104), G::Color(255, 150, 136, 120),
+    };
+    char n[8];
+    snprintf(n, sizeof n, "Hue%d", i % 8);
+    return col(n, def[i % 8]);
+}
+
+static bool usableKhz(int k) { return k >= 118000 && k < 137000 && k != 199998; }
+
+// sector index -> holder index (or -1)
+static std::vector<int> owners(const std::vector<Holder>& hs) {
+    std::vector<int> seated(g_sectors.size(), -1);
+    for (int h = 0; h < (int)hs.size(); h++) {
+        std::vector<int> same, pref;
+        for (int i = 0; i < (int)g_sectors.size(); i++)
+            if (g_sectors[i].khz == hs[h].khz) same.push_back(i);
+        // a frequency shared by several sectors: prefer the controller's own callsign, then prefix
+        for (int i : same) if (g_sectors[i].key == hs[h].key) pref.push_back(i);
+        if (pref.empty()) {
+            std::string pre = hs[h].key.substr(0, hs[h].key.find('_'));
+            for (int i : same) if (g_sectors[i].prefix == pre) pref.push_back(i);
+        }
+        for (int i : (pref.empty() ? same : pref)) if (seated[i] < 0 || hs[h].me) seated[i] = h;
+    }
+    std::vector<int> own(g_sectors.size(), -1);
+    for (int i = 0; i < (int)g_sectors.size(); i++) {
+        int cur = i, guard = 0;
+        while (cur >= 0 && guard++ < 32) {
+            if (seated[cur] >= 0) { own[i] = seated[cur]; break; }
+            cur = g_sectors[cur].parent;
+        }
+    }
+    return own;
+}
+
+#ifndef JS_TEST
+// ------------------------------------------------------------------ screen
+class Screen : public CRadarScreen {
+public:
+    bool sectors, ground, handover, stars;
+    std::string fir;                 // whose maps/<FIR>.txt this screen draws
+    std::set<std::string> on;        // ids of the open map layers
+    const bool isGround;
+    explicit Screen(bool g) : sectors(!g), ground(true), handover(!g), stars(!g), isGround(g) {}
+
+    void OnAsrContentLoaded(bool) override {
+        // defaults first: what an ASR does not say must not come over from the one shown before
+        sectors = handover = stars = !isGround;
+        ground = true;
+        fir.clear();
+        on.clear();
+        const char* v;
+        if ((v = GetDataFromAsr("JurinasStars")) && *v) stars = *v == '1';
+        if ((v = GetDataFromAsr("JurinasSectors")) && *v) sectors = *v == '1';
+        if ((v = GetDataFromAsr("JurinasGround")) && *v) ground = *v == '1';
+        if ((v = GetDataFromAsr("JurinasHandover")) && *v) handover = *v == '1';
+        if ((v = GetDataFromAsr("JurinasFir")) && *v) fir = v;
+        if ((v = GetDataFromAsr("JurinasLayers"))) {
+            on.clear();
+            for (auto& id : split(v, ' ')) if (!id.empty()) on.insert(id);
+        }
+    }
+    void OnAsrContentToBeSaved() override {
+        SaveDataToAsr("JurinasSectors", "Live sectors", sectors ? "1" : "0");
+        SaveDataToAsr("JurinasGround", "Ground map", ground ? "1" : "0");
+        SaveDataToAsr("JurinasHandover", "Arrival handover altitudes", handover ? "1" : "0");
+        SaveDataToAsr("JurinasStars", "STARs of active arrival runways", stars ? "1" : "0");
+        if (!fir.empty()) {
+            std::string ids;
+            for (auto& id : on) ids += (ids.empty() ? "" : " ") + id;
+            SaveDataToAsr("JurinasFir", "Map FIR", fir.c_str());
+            SaveDataToAsr("JurinasLayers", "Open map layers", ids.c_str());
+        }
+    }
+    void OnAsrContentToBeClosed() override { delete this; }
+
+    bool OnCompileCommand(const char* cmd) override {
+        std::string c = cmd;
+        for (auto& ch : c) ch = (char)tolower((unsigned char)ch);
+        if (c == ".jsec") { sectors = !sectors; RefreshMapContent(); return true; }
+        if (c == ".jgnd") { ground = !ground; RefreshMapContent(); return true; }
+        if (c == ".jhdo") { handover = !handover; RefreshMapContent(); return true; }
+        if (c == ".jstar") { stars = !stars; RefreshMapContent(); return true; }
+        if (c == ".jmap") { menuPath.clear(); RECT a = GetRadarArea(); a.left += 120; a.top += 80; a.right = a.left + 10; a.bottom = a.top + 10; openMenu(a); return true; }
+        return false;
+    }
+
+    // ---- map layer menu (ASCII paths from the build): ACC / TMA / ENR / AD / Airports > ICAO > (procedure kind >) layer
+    static const int OBJ_MAPS = 7301, FN_MENU = 7302;
+    std::vector<std::string> menuPath;
+    struct Entry { std::string disp; int action; std::string arg; };  // action 0 back, 1 open node, 2 toggle id
+    std::vector<Entry> entries;
+    RECT menuArea{};
+
+    static std::string acp(const std::string& utf8) {   // EuroScope menus are ANSI
+        std::wstring w = Store::widenUtf8(utf8);
+        int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+        std::string s(n, 0);
+        WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
+        return s;
+    }
+
+    void openMenu(RECT area) {
+        FirMap* m = fir.empty() ? nullptr : loadMap(fir);
+        if (!m) return;
+        menuArea = area;
+        entries.clear();
+        std::string title = "Maps";
+        for (auto& p : menuPath) title += " > " + p;
+        GetPlugIn()->OpenPopupList(area, acp(title).c_str(), 1);
+        if (!menuPath.empty()) entries.push_back({ "<< Back", 0, "" });
+        std::vector<std::string> nodes;
+        std::vector<std::pair<std::string, std::string>> leaves;  // display, id
+        for (auto& y : m->layers) {
+            auto p = split(y.menu, '/');
+            if (p.size() <= menuPath.size() || !std::equal(menuPath.begin(), menuPath.end(), p.begin())) continue;
+            if (p.size() == menuPath.size() + 1) leaves.push_back({ p.back(), y.id });
+            else if (std::find(nodes.begin(), nodes.end(), p[menuPath.size()]) == nodes.end()) nodes.push_back(p[menuPath.size()]);
+        }
+        if (menuPath.size() == 1 && menuPath[0] == "Airports") std::sort(nodes.begin(), nodes.end());
+        for (auto& n : nodes) entries.push_back({ acp(n + "  >"), 1, n });
+        for (auto& l : leaves) entries.push_back({ acp(l.first), 2, l.second });
+        for (auto& e : entries)
+            GetPlugIn()->AddPopupListElement(e.disp.c_str(), "", FN_MENU, false,
+                                e.action == 2 ? (on.count(e.arg) ? POPUP_ELEMENT_CHECKED : POPUP_ELEMENT_UNCHECKED)
+                                              : POPUP_ELEMENT_NO_CHECKBOX);
+    }
+
+    void OnClickScreenObject(int type, const char*, POINT, RECT area, int) override {
+        if (type != OBJ_MAPS) return;
+        menuPath.clear();
+        openMenu(area);
+    }
+
+    void OnFunctionCall(int id, const char* item, POINT, RECT) override {
+        if (id != FN_MENU || !item) return;
+        auto e = std::find_if(entries.begin(), entries.end(), [&](const Entry& x) { return x.disp == item; });
+        if (e == entries.end()) return;
+        Entry pick = *e;
+        if (pick.action == 0 && !menuPath.empty()) menuPath.pop_back();
+        else if (pick.action == 1) menuPath.push_back(pick.arg);
+        else if (pick.action == 2) {
+            if (!on.erase(pick.arg)) on.insert(pick.arg);
+            RefreshMapContent();
+        }
+        openMenu(menuArea);
+    }
+
+    void drawMenuButton(G::Graphics& g, Type& type, const RECT& r) {
+        if (fir.empty()) return;
+        G::PointF at((float)r.right - 46, (float)r.top + 16);
+        type.draw(g, L"MAPS", at, 11.5f, col("ButtonText", G::Color(255, 200, 214, 222)), col("ButtonPlate", G::Color(215, 22, 26, 30)));
+        RECT b = { (LONG)at.X - 26, (LONG)at.Y - 11, (LONG)at.X + 26, (LONG)at.Y + 11 };
+        AddScreenObject(OBJ_MAPS, "MAPS", b, false, "Map layers");
+    }
+
+    // what is set active in EuroScope's runway dialog: airports (for arrival or departure), the
+    // "ICAO RWY" runways active for arrival, and the airports having any of those
+    struct Arrivals { std::set<std::string> airports, runways, withRunways; };
+    static std::string firstWord(const char* s) {
+        std::string n = s ? s : "";
+        return n.substr(0, n.find(' '));
+    }
+    Arrivals arrivals() {
+        Arrivals a;
+        CPlugIn* pl = GetPlugIn();
+        for (CSectorElement e = pl->SectorFileElementSelectFirst(SECTOR_ELEMENT_AIRPORT); e.IsValid();
+             e = pl->SectorFileElementSelectNext(e, SECTOR_ELEMENT_AIRPORT))
+            if (e.IsElementActive(false) || e.IsElementActive(true)) a.airports.insert(firstWord(e.GetName()));
+        for (CSectorElement e = pl->SectorFileElementSelectFirst(SECTOR_ELEMENT_RUNWAY); e.IsValid();
+             e = pl->SectorFileElementSelectNext(e, SECTOR_ELEMENT_RUNWAY)) {
+            std::string icao = firstWord(e.GetAirportName());
+            for (int i = 0; i < 2; i++) {
+                if (e.IsElementActive(false, i)) {
+                    a.runways.insert(icao + " " + firstWord(e.GetRunwayName(i)));
+                    a.withRunways.insert(icao);
+                    a.airports.insert(icao);
+                }
+                if (e.IsElementActive(true, i)) a.airports.insert(icao);
+            }
+        }
+        return a;
+    }
+
+    // STARs of the runways active for arrival, with their fix names and, at the entry fix, the STAR names
+    void drawStars(G::Graphics& g, Type& type, const Arrivals& act) {
+        std::map<std::pair<long, long>, std::pair<LL, std::wstring>> fixes, entries;
+        auto cell = [](const LL& p) { return std::make_pair(lround(p.lat * 1e4), lround(p.lon * 1e4)); };
+        for (auto& p : g_procs) {
+            // every RNAV STAR of an active airport; only those of its arrival runways when some are ticked
+            bool on = act.airports.count(p.icao) > 0;
+            if (on && !p.rwys.empty() && act.withRunways.count(p.icao)) {
+                on = false;
+                for (auto& r : p.rwys) on = on || act.runways.count(p.icao + " " + r) > 0;
+            }
+            if (!on) continue;
+            G::Pen pen(G::Color(215, p.col.GetR(), p.col.GetG(), p.col.GetB()), 1.3f);
+            pen.SetLineJoin(G::LineJoinRound);
+            std::vector<G::PointF> buf;
+            for (auto& line : p.lines) {
+                buf.clear();
+                for (auto& q : line) buf.push_back(px(q.lat, q.lon));
+                g.DrawLines(&pen, buf.data(), (INT)buf.size());
+            }
+            for (auto& lb : p.labels) fixes.emplace(cell(lb.first), lb);
+            if (!p.lines.empty()) {
+                auto& e = entries[cell(p.lines[0][0])];
+                e.first = p.lines[0][0];
+                e.second += (e.second.empty() ? L"" : L" ") + widen(p.name);
+            }
+        }
+        const G::Color FIX = col("ProcFix", G::Color(255, 196, 204, 212)), NAME = col("ProcName", G::Color(255, 150, 200, 170));
+        G::SolidBrush dot(G::Color(230, FIX.GetR(), FIX.GetG(), FIX.GetB()));
+        for (auto& f : fixes) {
+            G::PointF p = px(f.second.first.lat, f.second.first.lon);
+            g.FillEllipse(&dot, p.X - 2.0f, p.Y - 2.0f, 4.0f, 4.0f);
+            type.draw(g, f.second.second, G::PointF(p.X + 6, p.Y - 7), 10.5f, FIX, G::Color(0, 0, 0, 0), true);
+        }
+        for (auto& e : entries) {
+            G::PointF p = px(e.second.first.lat, e.second.first.lon);
+            type.draw(g, e.second.second, G::PointF(p.X + 6, p.Y + 7), 10.5f, NAME, G::Color(0, 0, 0, 0), true);
+        }
+    }
+
+    void drawHandover(G::Graphics& g, Type& type, const RECT& view, const Arrivals& arr) {
+        if (g_handover.empty()) return;
+        const auto& act = arr.airports;
+        if (act.empty()) return;
+        const G::Color INK = col("Handover", G::Color(255, 168, 196, 208)), DOT(255, 127, 154, 166);
+        G::SolidBrush dot(DOT);
+        for (auto& h : g_handover) {
+            if (!act.count(h.icao)) continue;
+            G::PointF p = px(h.at.lat, h.at.lon);
+            if (p.X < view.left - 200 || p.X > view.right + 200 || p.Y < view.top - 60 || p.Y > view.bottom + 60) continue;
+            g.FillEllipse(&dot, p.X - 2.5f, p.Y - 2.5f, 5.0f, 5.0f);
+            int lines = 1 + (int)std::count(h.text.begin(), h.text.end(), L'\n');
+            type.draw(g, h.text, G::PointF(p.X, p.Y + 9 + 7.5f * lines), 11.5f, INK, G::Color(0, 0, 0, 0));
+        }
+    }
+
+    // the view in NM across, measured on the radar area itself. GetDisplayArea's corners can be far
+    // wider than what is on screen (seen on a tower screen: 119 NM reported for a 13 NM view, so the
+    // ground map, drawn below 80 NM, never showed); they are still used for culling, which is safe
+    double viewNm(CPosition& ld, CPosition& ru) {
+        GetDisplayArea(&ld, &ru);
+        RECT r = GetRadarArea();
+        POINT pl = { r.left, (r.top + r.bottom) / 2 }, pr = { r.right, (r.top + r.bottom) / 2 };
+        CPosition a = ConvertCoordFromPixelToPosition(pl), b = ConvertCoordFromPixelToPosition(pr);
+        double d = a.DistanceTo(b);
+        if (d > 0) {
+            // corners of the screen, so culling never cuts what is visible
+            POINT c[4] = { { r.left, r.top }, { r.right, r.top }, { r.left, r.bottom }, { r.right, r.bottom } };
+            double la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+            for (auto& q : c) {
+                CPosition p = ConvertCoordFromPixelToPosition(q);
+                la0 = std::min(la0, p.m_Latitude); la1 = std::max(la1, p.m_Latitude);
+                lo0 = std::min(lo0, p.m_Longitude); lo1 = std::max(lo1, p.m_Longitude);
+            }
+            ld.m_Latitude = la0; ld.m_Longitude = lo0; ru.m_Latitude = la1; ru.m_Longitude = lo1;
+            return d;
+        }
+        CPosition m, n;
+        m.m_Latitude = n.m_Latitude = (ld.m_Latitude + ru.m_Latitude) / 2;
+        m.m_Longitude = ld.m_Longitude;
+        n.m_Longitude = ru.m_Longitude;
+        return m.DistanceTo(n);
+    }
+
+    G::PointF px(double lat, double lon) {
+        CPosition p;
+        p.m_Latitude = lat;
+        p.m_Longitude = lon;
+        POINT q = ConvertCoordFromPositionToPixel(p);
+        return G::PointF((float)q.x, (float)q.y);
+    }
+
+    void OnRefresh(HDC hdc, int phase) override {
+        // Everything is drawn into EuroScope's background bitmap, which it keeps until the view or the
+        // map content changes. The other phases only look (once a second) whether the live content
+        // shown there - who holds which sector, the active airports and runways - has changed.
+        if (phase == REFRESH_PHASE_BEFORE_TAGS) {
+            DWORD now = GetTickCount();
+            if (now - lastCheck >= 1000) {
+                lastCheck = now;
+                if (liveSignature() != lastSig) RefreshMapContent();
+            }
+            drawPanStrips(hdc);
+            return;
+        }
+        if (phase != REFRESH_PHASE_BACK_BITMAP && phase != REFRESH_PHASE_AFTER_LISTS) return;
+        if (!g_type) { g_type.reset(new Type); g_type->setHalo(col("Halo", G::Color(150, 8, 10, 12))); }
+        Type& type = *g_type;
+        CPosition ld, ru;
+        double nm = viewNm(ld, ru);
+        G::Graphics g(hdc);
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(G::PixelOffsetModeHalf);
+        g.SetInterpolationMode(G::InterpolationModeNearestNeighbor);  // labels are copied 1:1
+        RECT r = GetRadarArea();
+        g.SetClip(G::Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
+        if (phase == REFRESH_PHASE_AFTER_LISTS) { drawMenuButton(g, type, r); return; }
+        // where the background was drawn: a pan moves this point, see drawPanStrips
+        bbAnchor = ConvertCoordFromPixelToPosition(POINT{ (r.left + r.right) / 2, (r.top + r.bottom) / 2 });
+        bbAt = px(bbAnchor.m_Latitude, bbAnchor.m_Longitude);
+        bbNm = nm;
+        bbValid = true;
+        // timing of each part, written to perf.log when a file perf.on is next to the DLL
+        LARGE_INTEGER f0, t[7];
+        QueryPerformanceFrequency(&f0);
+        QueryPerformanceCounter(&t[0]);
+        lastSig = liveSignature();
+        QueryPerformanceCounter(&t[1]);
+        drawBackground(g, type, nm, ld, ru, r, true, t + 1);
+        if (perfOn()) {
+            auto d = [&](int a, int b) { return (t[b].QuadPart - t[a].QuadPart) * 1000.0 / f0.QuadPart; };
+            FILE* lf = fopen((g_dir + "perf.log").c_str(), "a");
+            if (lf) {
+                fprintf(lf, "%lu %dx%d nm %.1f sig %.1f ground %.1f map %.1f sectors %.1f arr %.1f total %.1f ms%s\n",
+                        GetTickCount(), (int)(r.right - r.left), (int)(r.bottom - r.top), nm, d(0, 1), d(1, 2), d(2, 3),
+                        d(3, 4), d(4, 5), d(0, 5), tileNote.c_str());
+                fclose(lf);
+            }
+        }
+    }
+
+    // While the view is dragged EuroScope only moves its old background bitmap with the mouse and draws
+    // it again after the button is let go; the strip that comes into view stays empty until then. The
+    // tag phase does run on every move, with the new view, so the strips are drawn there: the ground
+    // tiles mostly exist already and the rest is clipped to the strips.
+    CPosition bbAnchor;
+    G::PointF bbAt;
+    double bbNm = 0;
+    bool bbValid = false;
+    void drawPanStrips(HDC hdc) {
+        if (!bbValid || !g_type) return;
+        G::PointF q = px(bbAnchor.m_Latitude, bbAnchor.m_Longitude);
+        int dx = (int)lroundf(q.X - bbAt.X), dy = (int)lroundf(q.Y - bbAt.Y);
+        if (!dx && !dy) return;
+        CPosition ld, ru;
+        double nm = viewNm(ld, ru);
+        if (fabs(nm - bbNm) > 0.002 * bbNm) return;   // a zoom: EuroScope draws the background again
+        RECT r = GetRadarArea();
+        int w = r.right - r.left, h = r.bottom - r.top;
+        if (abs(dx) >= w || abs(dy) >= h) return;
+        std::vector<G::Rect> strips;
+        if (dx > 0) strips.push_back(G::Rect(r.left, r.top, dx, h));
+        if (dx < 0) strips.push_back(G::Rect(r.right + dx, r.top, -dx, h));
+        int x0 = std::max(r.left, r.left + dx), x1 = std::min(r.right, r.right + dx);
+        if (dy > 0) strips.push_back(G::Rect(x0, r.top, x1 - x0, dy));
+        if (dy < 0) strips.push_back(G::Rect(x0, r.bottom + dy, x1 - x0, -dy));
+        G::Graphics g(hdc);
+        g.SetSmoothingMode(G::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(G::PixelOffsetModeHalf);
+        g.SetInterpolationMode(G::InterpolationModeNearestNeighbor);
+        LARGE_INTEGER f0, t0, t1;
+        QueryPerformanceFrequency(&f0);
+        QueryPerformanceCounter(&t0);
+        for (auto& c : strips) {
+            if (c.Width <= 0 || c.Height <= 0) continue;
+            g.SetClip(c);
+            drawBackground(g, *g_type, nm, ld, ru, r, false);
+        }
+        QueryPerformanceCounter(&t1);
+        if (perfOn()) {
+            FILE* lf = fopen((g_dir + "perf.log").c_str(), "a");
+            if (lf) {
+                fprintf(lf, "%lu pan %d,%d strips %.1f ms%s\n", GetTickCount(), dx, dy,
+                        (t1.QuadPart - t0.QuadPart) * 1000.0 / f0.QuadPart, tileNote.c_str());
+                fclose(lf);
+            }
+        }
+    }
+
+    static bool perfOn() {
+        static int perf = -1;
+        if (perf < 0) perf = GetFileAttributesA((g_dir + "perf.on").c_str()) != INVALID_FILE_ATTRIBUTES;
+        return perf > 0;
+    }
+
+    // ground, map layers, sectors and arrivals; t (optional) gets a time stamp after each part
+    void drawBackground(G::Graphics& g, Type& type, double nm, const CPosition& ld, const CPosition& ru,
+                        const RECT& r, bool full, LARGE_INTEGER* t = nullptr) {
+        auto mark = [&](int i) { if (t) QueryPerformanceCounter(&t[i]); };
+        if (ground && nm < 80) drawGround(g, type, nm, ld, ru, full);
+        mark(1);
+        drawMap(g, type, nm, ld, ru);
+        mark(2);
+        if (sectors && nm > 8) drawSectors(g, type);
+        mark(3);
+        if ((handover || stars) && nm > 8) {
+            Arrivals act = arrivals();
+            if (stars) drawStars(g, type, act);
+            if (handover) drawHandover(g, type, r, act);
+        }
+        mark(4);
+    }
+
+    // what the live part of the background depends on
+    std::string lastSig;
+    DWORD lastCheck = 0;
+    std::string liveSignature() {
+        std::string s;
+        if (sectors)
+            for (auto& h : holders()) s += h.key + ":" + std::to_string(h.khz) + (h.me ? "*" : "") + ";";
+        if (handover || stars) {
+            Arrivals a = arrivals();
+            s += "|";
+            for (auto& x : a.airports) s += x + ";";
+            s += "|";
+            for (auto& x : a.runways) s += x + ";";
+        }
+        return s;
+    }
+
+    // ---- projection
+    // Store offsets to pixels. Over the view an affine fit from three corners is used when it stays
+    // within half a pixel of EuroScope's own projection at the fourth corner and the centre; else
+    // every point goes through EuroScope (wide views of a curved projection).
+    struct Proj {
+        bool affine = false;
+        double rlat = 0, rlon = 0, ox = 0, oy = 0, axx = 0, axy = 0, ayx = 0, ayy = 0, lat0 = 0, lon0 = 0;
+        Screen* scr = nullptr;
+        G::PointF operator()(float dlat, float dlon) const {
+            double lat = rlat + dlat, lon = rlon + dlon;
+            if (!affine) return scr->px(lat, lon);
+            double x = lon - lon0, y = lat - lat0;
+            return G::PointF((float)(ox + axx * x + ayx * y), (float)(oy + axy * x + ayy * y));
+        }
+    };
+    Proj fit(double rlat, double rlon, double lat0, double lon0, double lat1, double lon1) {
+        Proj p;
+        p.scr = this; p.rlat = rlat; p.rlon = rlon; p.lat0 = lat0; p.lon0 = lon0;
+        G::PointF o = px(lat0, lon0), ex = px(lat0, lon1), ey = px(lat1, lon0);
+        double dlon = lon1 - lon0, dlat = lat1 - lat0;
+        if (dlon <= 0 || dlat <= 0) return p;
+        p.ox = o.X; p.oy = o.Y;
+        p.axx = (ex.X - o.X) / dlon; p.axy = (ex.Y - o.Y) / dlon;
+        p.ayx = (ey.X - o.X) / dlat; p.ayy = (ey.Y - o.Y) / dlat;
+        p.affine = true;
+        for (auto c : { std::make_pair(lat1, lon1), std::make_pair((lat0 + lat1) / 2, (lon0 + lon1) / 2) }) {
+            G::PointF e = px(c.first, c.second), a = p((float)(c.first - rlat), (float)(c.second - rlon));
+            if (fabs(e.X - a.X) > 0.75f || fabs(e.Y - a.Y) > 0.75f) { p.affine = false; break; }
+        }
+        return p;
+    }
+
+    // ---- clipping to what can be seen: GDI+ is slow with lines and polygons running far off screen
+    // (an airway at a 1 NM view is hundreds of thousands of pixels long)
+    static void clipPolygon(std::vector<G::PointF>& p, const G::RectF& r) {
+        std::vector<G::PointF> out;
+        for (int e = 0; e < 4 && !p.empty(); e++) {
+            out.clear();
+            auto inside = [&](const G::PointF& q) {
+                return e == 0 ? q.X >= r.X : e == 1 ? q.X <= r.X + r.Width : e == 2 ? q.Y >= r.Y : q.Y <= r.Y + r.Height;
+            };
+            auto cut = [&](const G::PointF& a, const G::PointF& b) {
+                float t = e == 0 ? (r.X - a.X) / (b.X - a.X) : e == 1 ? (r.X + r.Width - a.X) / (b.X - a.X)
+                        : e == 2 ? (r.Y - a.Y) / (b.Y - a.Y) : (r.Y + r.Height - a.Y) / (b.Y - a.Y);
+                return G::PointF(a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y));
+            };
+            for (size_t i = 0; i < p.size(); i++) {
+                const G::PointF& a = p[i];
+                const G::PointF& b = p[(i + 1) % p.size()];
+                bool ia = inside(a), ib = inside(b);
+                if (ia) out.push_back(a);
+                if (ia != ib) out.push_back(cut(a, b));
+            }
+            p.swap(out);
+        }
+    }
+    // a polyline into the runs of it that cross r, each clipped to r (Liang-Barsky per segment)
+    static void clipLines(const std::vector<G::PointF>& p, const G::RectF& r, G::GraphicsPath& path) {
+        std::vector<G::PointF> run;
+        auto end = [&]() { if (run.size() >= 2) { path.StartFigure(); path.AddLines(run.data(), (INT)run.size()); } run.clear(); };
+        for (size_t i = 0; i + 1 < p.size(); i++) {
+            G::PointF a = p[i], b = p[i + 1];
+            float t0 = 0, t1 = 1, dx = b.X - a.X, dy = b.Y - a.Y;
+            float pp[4] = { -dx, dx, -dy, dy }, qq[4] = { a.X - r.X, r.X + r.Width - a.X, a.Y - r.Y, r.Y + r.Height - a.Y };
+            bool vis = true;
+            for (int k = 0; k < 4 && vis; k++) {
+                if (pp[k] == 0) { if (qq[k] < 0) vis = false; continue; }
+                float t = qq[k] / pp[k];
+                if (pp[k] < 0) { if (t > t1) vis = false; else if (t > t0) t0 = t; }
+                else { if (t < t0) vis = false; else if (t < t1) t1 = t; }
+            }
+            if (!vis) { end(); continue; }
+            G::PointF c(a.X + t0 * dx, a.Y + t0 * dy), d(a.X + t1 * dx, a.Y + t1 * dy);
+            if (t0 > 0) end();
+            if (run.empty()) run.push_back(c);
+            run.push_back(d);
+            if (t1 < 1) end();
+        }
+        end();
+    }
+
+    // ---- drawing a store: one kind per pass, so fills stay under lines, lines under symbols and text
+    void drawItems(G::Graphics& g, Type& type, const Store& s, uint32_t i0, uint32_t i1, char pass, const Proj& P,
+                   const float vbox[4], double nm, float lineScale,
+                   const std::function<bool(const Item&)>& hideText = nullptr) {
+        std::vector<G::PointF> buf;
+        G::RectF clip;
+        g.GetVisibleClipBounds(&clip);
+        clip.Inflate(64, 64);
+        // Fills and lines of one style in a row go into one path and are drawn with one call: a ground
+        // map is thousands of small triangles, and one GDI+ call each made panning slow.
+        G::GraphicsPath batch(G::FillModeWinding);
+        bool open = false;
+        G::ARGB bc1 = 0, bc2 = 0;
+        char bflag = 0, bkind = 0;
+        float bsize = 0;
+        auto flush = [&]() {
+            if (!open) return;
+            if (bkind == 'F') {
+                G::SolidBrush b{ G::Color(bc1) };
+                g.FillPath(&b, &batch);
+                if (bflag) { G::Pen pen(G::Color(bc2), 1.2f); g.DrawPath(&pen, &batch); }
+            } else {
+                G::Pen pen(G::Color(bc1), bsize * lineScale);
+                pen.SetLineJoin(G::LineJoinRound);
+                if (bflag) pen.SetDashStyle(G::DashStyleDash);
+                g.DrawPath(&pen, &batch);
+            }
+            batch.Reset();
+            batch.SetFillMode(G::FillModeWinding);
+            open = false;
+        };
+        for (uint32_t i = i0; i < i1; i++) {
+            const Item& it = s.items[i];
+            if (it.kind != pass || (it.lod > 0 && nm > it.lod)) continue;
+            if (it.box[2] < vbox[0] || it.box[0] > vbox[2] || it.box[3] < vbox[1] || it.box[1] > vbox[3]) continue;
+            if (it.kind == 'T' && hideText && hideText(it)) continue;
+            const float* q = &s.pts[2 * (size_t)it.p0];
+            buf.resize(it.np);
+            for (uint32_t k = 0; k < it.np; k++) buf[k] = P(q[2 * k], q[2 * k + 1]);
+            if (it.kind == 'F' || it.kind == 'L') {
+                if (open && (it.kind != bkind || it.c1 != bc1 || it.flag != bflag || (it.kind == 'F' ? it.c2 != bc2 : it.size != bsize)))
+                    flush();
+                bkind = it.kind; bc1 = it.c1; bc2 = it.c2; bflag = it.flag; bsize = it.size;
+                open = true;
+                if (it.kind == 'F') {
+                    clipPolygon(buf, clip);
+                    if (buf.size() < 3) continue;
+                    // one orientation, so overlapping pieces of one colour do not cancel in the winding fill
+                    double a = 0;
+                    for (size_t k = 0; k < buf.size(); k++) {
+                        const auto& p = buf[k]; const auto& r = buf[(k + 1) % buf.size()];
+                        a += (double)p.X * r.Y - (double)r.X * p.Y;
+                    }
+                    if (a < 0) std::reverse(buf.begin(), buf.end());
+                    batch.AddPolygon(buf.data(), (INT)buf.size());
+                } else {
+                    clipLines(buf, clip, batch);
+                }
+                continue;
+            }
+            flush();
+            if (it.kind == 'S') {
+                symbol(g, it.flag, buf[0], G::Color(it.c1));
+            } else if (it.text >= 0) {
+                type.draw(g, s.texts[it.text], buf[0], it.size, G::Color(it.c1), it.flag ? G::Color(it.c2) : G::Color(0, 0, 0, 0));
+            }
+        }
+        flush();
+    }
+
+    static void symbol(G::Graphics& g, char kind, G::PointF p, G::Color c) {
+        G::Pen pen(c, 1.0f);
+        if (kind == 'f') {          // fix: small triangle
+            G::PointF t[3] = { { p.X, p.Y - 3.6f }, { p.X + 3.2f, p.Y + 2.0f }, { p.X - 3.2f, p.Y + 2.0f } };
+            g.DrawPolygon(&pen, t, 3);
+        } else if (kind == 'v') {   // VOR: hexagon with a centre dot
+            G::PointF h[6];
+            for (int k = 0; k < 6; k++)
+                h[k] = G::PointF(p.X + 4.5f * (float)cos(k * 1.0471976), p.Y + 4.5f * (float)sin(k * 1.0471976));
+            g.DrawPolygon(&pen, h, 6);
+            G::SolidBrush b(c);
+            g.FillEllipse(&b, p.X - 1.0f, p.Y - 1.0f, 2.0f, 2.0f);
+        } else if (kind == 'n') {   // NDB: dotted circle
+            pen.SetDashStyle(G::DashStyleDot);
+            g.DrawEllipse(&pen, p.X - 4.0f, p.Y - 4.0f, 8.0f, 8.0f);
+        } else {                    // airport
+            g.DrawEllipse(&pen, p.X - 3.5f, p.Y - 3.5f, 7.0f, 7.0f);
+        }
+    }
+
+    // ---- ground
+    // A ground map is thousands of polygons: tens of ms to draw. It is rendered in 256 px tiles, once per
+    // zoom, and the tiles are only copied while the view pans; a tile that pans into view is rendered
+    // then. Only the tiles on screen are kept, so the memory follows the screen size (about 4 bytes a
+    // pixel of airport on screen), at any resolution.
+    static constexpr int TILE = 256;
+    struct GTiles {
+        double axx = 0, axy = 0, ayx = 0, ayy = 0;   // the projection the tiles were drawn with
+        float lineScale = 0;
+        // a tile keeps its bitmap and a device copy for the fast blit; a tile with nothing in it is not drawn
+        struct Tile { std::unique_ptr<G::Bitmap> bmp; std::unique_ptr<G::CachedBitmap> cb; bool empty = false; };
+        std::map<std::pair<int, int>, Tile> tiles;
+        bool used = false;
+    };
+    std::map<const GAirport*, GTiles> gtiles;
+    std::string tileNote;   // for perf.log: tiles drawn / reused and why the grid was dropped
+
+    static bool isEmpty(G::Bitmap& b) {
+        G::Rect r(0, 0, (INT)b.GetWidth(), (INT)b.GetHeight());
+        G::BitmapData d;
+        if (b.LockBits(&r, G::ImageLockModeRead, PixelFormat32bppPARGB, &d) != G::Ok) return false;
+        bool empty = true;
+        for (UINT y = 0; y < d.Height && empty; y++) {
+            const UINT32* row = (const UINT32*)((const BYTE*)d.Scan0 + (size_t)y * d.Stride);
+            for (UINT x = 0; x < d.Width; x++) if (row[x]) { empty = false; break; }
+        }
+        b.UnlockBits(&d);
+        return empty;
+    }
+
+    // full: the whole radar area (tiles off it are dropped); otherwise only the clip, e.g. a pan strip
+    void drawGround(G::Graphics& g, Type& type, double nm, const CPosition& ld, const CPosition& ru, bool full) {
+        float scale = (float)std::max(1.0, std::min(3.0, 1.2 / std::max(nm, 0.05)));
+        RECT ra = GetRadarArea();
+        if (!full) {
+            G::Rect c;
+            g.GetClipBounds(&c);
+            ra = RECT{ c.X, c.Y, c.X + c.Width, c.Y + c.Height };
+        }
+        for (auto& c : gtiles) c.second.used = false;
+        tileNote.clear();
+        int drawn = 0, reused = 0;
+        for (auto& a : g_ground) {
+            if (a.lat1 < ld.m_Latitude || a.lat0 > ru.m_Latitude || a.lon1 < ld.m_Longitude || a.lon0 > ru.m_Longitude) continue;
+            // the airport is small: an affine fit from its corners is exact
+            Proj P = fit(a.s.rlat, a.s.rlon, a.lat0, a.lon0, a.lat1, a.lon1);
+            double det = P.axx * P.ayy - P.ayx * P.axy;
+            if (fabs(det) < 1e-9) {
+                float vb[4] = { (float)(ld.m_Latitude - a.s.rlat - 0.002), (float)(ld.m_Longitude - a.s.rlon - 0.002),
+                                (float)(ru.m_Latitude - a.s.rlat + 0.002), (float)(ru.m_Longitude - a.s.rlon + 0.002) };
+                for (char pass : { 'F', 'L', 'T' })
+                    drawItems(g, type, a.s, 0, (uint32_t)a.s.items.size(), pass, P, vb, nm, pass == 'L' ? scale : 1.0f);
+                continue;
+            }
+            P.affine = true;
+            GTiles& T = gtiles[&a];
+            T.used = true;
+            // same zoom and rotation: the tiles' projection puts no point of the airport more than a pixel
+            // from where the current one does (a pan changes the scale a little with the latitude)
+            double elon = a.lon1 - a.lon0, elat = a.lat1 - a.lat0;
+            double drift = std::max(fabs(T.axx - P.axx) * elon + fabs(T.ayx - P.ayx) * elat,
+                                    fabs(T.axy - P.axy) * elon + fabs(T.ayy - P.ayy) * elat);
+            if (!(drift <= 1.0) || T.lineScale != scale) {
+                char nb[200];
+                snprintf(nb, sizeof nb, " reset[%s %.6g/%.6g %.6g/%.6g %.6g/%.6g %.6g/%.6g ls %.3g/%.3g]", a.icao.c_str(),
+                         T.axx, P.axx, T.axy, P.axy, T.ayx, P.ayx, T.ayy, P.ayy, T.lineScale, scale);
+                tileNote += nb;
+                T.tiles.clear();
+                T.axx = P.axx; T.axy = P.axy; T.ayx = P.ayx; T.ayy = P.ayy; T.lineScale = scale;
+            }
+            // tile grid anchored at the airport corner's pixel; the projection the tiles were drawn with
+            Proj R = P;
+            R.axx = T.axx; R.axy = T.axy; R.ayx = T.ayx; R.ayy = T.ayy;
+            long bx = lround(P.ox), by = lround(P.oy);
+            // airport footprint in grid pixels, with room for labels
+            double dlat = a.lat1 - a.lat0, dlon = a.lon1 - a.lon0;
+            double xs[4] = { 0, R.axx * dlon, R.ayx * dlat, R.axx * dlon + R.ayx * dlat };
+            double ys[4] = { 0, R.axy * dlon, R.ayy * dlat, R.axy * dlon + R.ayy * dlat };
+            double fx0 = *std::min_element(xs, xs + 4) - 80, fx1 = *std::max_element(xs, xs + 4) + 80;
+            double fy0 = *std::min_element(ys, ys + 4) - 40, fy1 = *std::max_element(ys, ys + 4) + 40;
+            // the part of the grid on screen
+            double vx0 = std::max(fx0, (double)ra.left - bx), vx1 = std::min(fx1, (double)ra.right - bx);
+            double vy0 = std::max(fy0, (double)ra.top - by), vy1 = std::min(fy1, (double)ra.bottom - by);
+            if (vx0 >= vx1 || vy0 >= vy1) continue;
+            int tx0 = (int)floor(vx0 / TILE), tx1 = (int)floor(vx1 / TILE), ty0 = (int)floor(vy0 / TILE), ty1 = (int)floor(vy1 / TILE);
+            // grid pixel -> offsets from the store origin (inverse of the affine), for culling a tile
+            double rdet = R.axx * R.ayy - R.ayx * R.axy;
+            auto back = [&](double x, double y, double& dla, double& dlo) {
+                dlo = (R.ayy * x - R.ayx * y) / rdet;
+                dla = (-R.axy * x + R.axx * y) / rdet;
+                dla += a.lat0 - a.s.rlat; dlo += a.lon0 - a.s.rlon;
+            };
+            std::set<std::pair<int, int>> keep;
+            for (int ty = ty0; ty <= ty1; ty++)
+                for (int tx = tx0; tx <= tx1; tx++) {
+                    auto key = std::make_pair(tx, ty);
+                    keep.insert(key);
+                    GTiles::Tile& tl = T.tiles[key];
+                    auto& bmp = tl.bmp;
+                    if (bmp) reused++;
+                    if (!bmp) {
+                        drawn++;
+                        bmp.reset(new G::Bitmap(TILE, TILE, PixelFormat32bppPARGB));
+                        G::Graphics bg(bmp.get());
+                        bg.SetSmoothingMode(G::SmoothingModeAntiAlias);
+                        bg.SetPixelOffsetMode(G::PixelOffsetModeHalf);
+                        bg.SetInterpolationMode(G::InterpolationModeNearestNeighbor);
+                        Proj Q = R;
+                        Q.ox = (P.ox - bx) - (double)tx * TILE;
+                        Q.oy = (P.oy - by) - (double)ty * TILE;
+                        // what can reach into this tile: its rectangle grown by the largest label
+                        float vb[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+                        for (auto c : { std::make_pair(-80.0, -40.0), std::make_pair(TILE + 80.0, -40.0),
+                                        std::make_pair(-80.0, TILE + 40.0), std::make_pair(TILE + 80.0, TILE + 40.0) }) {
+                            double dla, dlo;
+                            back(tx * (double)TILE + c.first, ty * (double)TILE + c.second, dla, dlo);
+                            vb[0] = std::min(vb[0], (float)dla); vb[1] = std::min(vb[1], (float)dlo);
+                            vb[2] = std::max(vb[2], (float)dla); vb[3] = std::max(vb[3], (float)dlo);
+                        }
+                        for (char pass : { 'F', 'L', 'T' })
+                            drawItems(bg, type, a.s, 0, (uint32_t)a.s.items.size(), pass, Q, vb, nm, pass == 'L' ? scale : 1.0f);
+                        tl.empty = isEmpty(*bmp);
+                    }
+                    if (tl.empty) continue;
+                    INT px = (INT)(bx + (long)tx * TILE), py = (INT)(by + (long)ty * TILE);
+                    if (!tl.cb) tl.cb.reset(new G::CachedBitmap(bmp.get(), &g));
+                    if (g.DrawCachedBitmap(tl.cb.get(), px, py) != G::Ok) {
+                        // the target changed (another device or format): copy again next time
+                        tl.cb.reset();
+                        g.DrawImage(bmp.get(), px, py, TILE, TILE);
+                    }
+                }
+            if (full)
+                for (auto it = T.tiles.begin(); it != T.tiles.end();) it = keep.count(it->first) ? std::next(it) : T.tiles.erase(it);
+        }
+        if (full)
+            for (auto it = gtiles.begin(); it != gtiles.end();) it = it->second.used ? std::next(it) : gtiles.erase(it);
+        char nb[64];
+        snprintf(nb, sizeof nb, " tiles new %d kept %d", drawn, reused);
+        tileNote = nb + tileNote;
+    }
+
+    // ---- map layers
+    void drawMap(G::Graphics& g, Type& type, double nm, const CPosition& ld, const CPosition& ru) {
+        FirMap* m = fir.empty() ? nullptr : loadMap(fir);
+        if (!m || on.empty()) return;
+        Proj P = fit(m->s.rlat, m->s.rlon, ld.m_Latitude, ld.m_Longitude, ru.m_Latitude, ru.m_Longitude);
+        double padLat = (ru.m_Latitude - ld.m_Latitude) * 0.05, padLon = (ru.m_Longitude - ld.m_Longitude) * 0.05;
+        float vb[4] = { (float)(ld.m_Latitude - m->s.rlat - padLat), (float)(ld.m_Longitude - m->s.rlon - padLon),
+                        (float)(ru.m_Latitude - m->s.rlat + padLat), (float)(ru.m_Longitude - m->s.rlon + padLon) };
+        // runway numbers of the map layers give way to the ground map's own where that is drawn
+        std::vector<const GAirport*> shown;
+        if (ground && nm < 25)
+            for (auto& a : g_ground)
+                if (!(a.lat1 < ld.m_Latitude || a.lat0 > ru.m_Latitude || a.lon1 < ld.m_Longitude || a.lon0 > ru.m_Longitude))
+                    shown.push_back(&a);
+        auto hide = [&](const Item& it) {
+            if (shown.empty() || it.text < 0) return false;
+            const std::wstring& t = m->s.texts[it.text];
+            if (t.size() < 2 || t.size() > 3 || !iswdigit(t[0]) || !iswdigit(t[1])) return false;
+            double lat = m->s.rlat + m->s.pts[2 * (size_t)it.p0], lon = m->s.rlon + m->s.pts[2 * (size_t)it.p0 + 1];
+            for (auto* a : shown)
+                if (lat > a->lat0 - 0.02 && lat < a->lat1 + 0.02 && lon > a->lon0 - 0.02 && lon < a->lon1 + 0.02) return true;
+            return false;
+        };
+        for (char pass : { 'F', 'L', 'S', 'T' })
+            for (auto& y : m->layers)
+                if (on.count(y.id)) drawItems(g, type, m->s, y.i0, y.i1, pass, P, vb, nm, 1.0f, hide);
+    }
+
+    // ---- live sectors
+    // online controllers on a usable frequency, myself first, the others sorted
+    std::vector<Holder> holders() {
+        std::vector<Holder> hs;
+        if (g_sectors.empty()) return hs;
+        CPlugIn* pl = GetPlugIn();
+        std::set<std::string> seen;
+        auto add = [&](CController c, bool me) {
+            if (!c.IsValid() || !c.IsController()) return;
+            Holder h{ keyOf(c.GetCallsign()), c.GetCallsign(), (int)lround(c.GetPrimaryFrequency() * 1000), me };
+            if (!usableKhz(h.khz) || !seen.insert(h.key).second) return;
+            hs.push_back(h);
+        };
+        add(pl->ControllerMyself(), true);
+        for (CController c = pl->ControllerSelectFirst(); c.IsValid(); c = pl->ControllerSelectNext(c)) add(c, false);
+        if (!hs.empty())
+            std::sort(hs.begin() + (hs[0].me ? 1 : 0), hs.end(), [](const Holder& a, const Holder& b) { return a.key < b.key; });
+        return hs;
+    }
+
+    void drawSectors(G::Graphics& g, Type& type) {
+        std::vector<Holder> hs = holders();
+        if (hs.empty()) return;
+        auto own = owners(hs);
+
+        G::RectF view;
+        g.GetVisibleClipBounds(&view);
+        view.Inflate(8, 8);
+        auto colour = [&](int h) { return hs[h].me ? ownColour() : hue(h - (hs[0].me ? 1 : 0)); };
+        struct Lab { double area; G::PointF at; };
+        std::map<int, Lab> labels;
+        for (int layer = 0; layer < 3; layer++) {
+            for (int i = 0; i < (int)g_sectors.size(); i++) {
+                const Sector& s = g_sectors[i];
+                int h = own[i];
+                if (h < 0 || s.layer != layer) continue;
+                G::Color c = colour(h);
+                G::SolidBrush fill(G::Color(hs[h].me ? 60 : 38, c.GetR(), c.GetG(), c.GetB()));
+                G::Pen pen(G::Color(hs[h].me ? 230 : 170, c.GetR(), c.GetG(), c.GetB()), hs[h].me ? 2.0f : 1.4f);
+                for (auto& poly : s.polys) {
+                    std::vector<G::PointF> pts;
+                    for (auto& p : poly) pts.push_back(px(p.lat, p.lon));
+                    clipPolygon(pts, view);   // label goes in the visible part, and big areas stay cheap
+                    if (pts.size() < 3) continue;
+                    g.FillPolygon(&fill, pts.data(), (INT)pts.size());
+                    g.DrawPolygon(&pen, pts.data(), (INT)pts.size());
+                    // each holder is labelled once, in its largest piece of airspace
+                    double a = 0, cx = 0, cy = 0;
+                    for (size_t k = 0; k < pts.size(); k++) {
+                        auto& p = pts[k];
+                        auto& q = pts[(k + 1) % pts.size()];
+                        double cr = (double)p.X * q.Y - (double)q.X * p.Y;
+                        a += cr; cx += (p.X + q.X) * cr; cy += (p.Y + q.Y) * cr;
+                    }
+                    if (fabs(a) < 1) continue;
+                    G::PointF at((float)(cx / (3 * a)), (float)(cy / (3 * a)));
+                    auto it = labels.find(h);
+                    if (it == labels.end() || fabs(a) > it->second.area) labels[h] = { fabs(a), at };
+                }
+            }
+        }
+        for (auto& l : labels) {
+            const Holder& h = hs[l.first];
+            char f[16];
+            snprintf(f, sizeof f, "%.3f", h.khz / 1000.0);
+            std::wstring t = widen(h.callsign) + L"\n" + widen(f);
+            type.draw(g, t, l.second.at, 13, h.me ? ownColour() : col("LabelText", G::Color(255, 230, 232, 234)), col("LabelPlate", G::Color(205, 17, 19, 21)));
+        }
+    }
+};
+
+// ------------------------------------------------------------------ plugin
+class Plugin : public CPlugIn {
+public:
+    Plugin() : CPlugIn(COMPATIBILITY_CODE, NAME, "1.0", "jurinas-sector", "jurinas-sector") {
+        loadGround(g_dir + "ground.txt");
+        loadSectors(g_dir + "sectors.txt");
+        loadHandover(g_dir + "handover.txt");
+        loadProcs(g_dir + "procs.txt");
+        loadColours(g_dir + "colours.txt");
+        char m[240];
+        snprintf(m, sizeof m, "ground map: %u airports, live sectors: %u, handover points: %u, STARs: %u. "
+                 "Commands: .jsec .jgnd .jhdo .jstar",
+                 (unsigned)g_ground.size(), (unsigned)g_sectors.size(), (unsigned)g_handover.size(), (unsigned)g_procs.size());
+        DisplayUserMessage("Message", NAME, m, false, false, false, false, false);
+    }
+    CRadarScreen* OnRadarScreenCreated(const char* name, bool, bool geo, bool, bool) override {
+        if (!geo) return nullptr;
+        return new Screen(strcmp(name, "Ground Radar display") == 0);
+    }
+};
+
+static Plugin* g_plugin = nullptr;
+
+void __declspec(dllexport) EuroScopePlugInInit(CPlugIn** pp) {
+    char buf[MAX_PATH] = { 0 };
+    HMODULE h = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCSTR)&EuroScopePlugInInit, &h);
+    GetModuleFileNameA(h, buf, MAX_PATH);
+    g_dir = buf;
+    g_dir = g_dir.substr(0, g_dir.find_last_of("\\/") + 1);
+    G::GdiplusStartupInput in;
+    G::GdiplusStartup(&g_gdip, &in, nullptr);
+    *pp = g_plugin = new Plugin();
+}
+
+void __declspec(dllexport) EuroScopePlugInExit(void) {
+    delete g_plugin;
+    g_type.reset();
+    g_maps.clear();
+    g_plugin = nullptr;
+    g_ground.clear();
+    g_sectors.clear();
+    if (g_gdip) G::GdiplusShutdown(g_gdip);
+    g_gdip = 0;
+}
+#endif  // JS_TEST

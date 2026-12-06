@@ -1,0 +1,731 @@
+[(b'.text', 4096, 5660440, 1024, 5660672), (b'.rdata', 5664768, 507422, 5661696, 507904), (b'.data', 6172672, 295324, 6169600, 22528), (b'.rsrc', 6471680, 1320, 6192128, 1536), (b'.reloc', 6475776, 377268, 6193664, 377344)] 0x10000000
+0x26c349 78 Dummy item - Detailed tag
+0x26c352 72 Dummy item - Not detailed tag
+0x26c35d 58 COM (Communication type indicator)
+0x26c368 201 COM (Communication type indicator) (2+)
+0x26c376 39 * (Unit indicator)
+0x26c381 5 V (Flight rules indicator)
+0x26c38c 199 V (Flight rules indicator) (2+)
+0x26c39a 202 W (No RVSM capability indicator)
+0x26c3a8 4 W (No RVSM capability indicator) (2+)
+0x26c3b3 203 R (No B-RNAV/RNAV 5 capability indicator)
+0x26c3c1 3 R (No B-RNAV/RNAV 5 capability indicator) (2+)
+0x26c3cc 204 P (No P-RNAV/RNAV 1 capability indicator)
+0x26c3da 9 P (No P-RNAV/RNAV 1 capability indicator) (2+)
+0x26c3e5 205 Y (No 8.33 kHz capability)
+0x26c3f3 25 Y (No 8.33 kHz capability) (2+)
+0x26c3fe 206 M (Military coordination indicator)
+0x26c40c 6 M (Military coordination indicator) (2+)
+0x26c417 7 M (Military coordination indicator) (inactive)
+0x26c422 207 o (Mark)
+0x26c430 20 o (Mark) (2+)
+0x26c43b 208 o (Freq) (color)
+0x26c449 8 o (Freq) (color) (2+)
+0x26c454 226 o (Freq) (no color)
+0x26c462 227 o (Freq) (no color) (2+)
+0x26c470 209 A (Manual Alerts indicator)
+0x26c47e 46 A (Manual Alerts indicator) (2+)
+0x26c489 210 + (Field 18 indicator)
+0x26c497 21 + (Field 18 indicator) (2+)
+0x26c4a2 211 C (Inbound clearance indicator)
+0x26c4b0 1 C (Inbound clearance indicator) (2+)
+0x26c4bb 2 C (Inbound clearance indicator) (inactive)
+0x26c4c6 312 F (No fix indicator)
+0x26c4d4 313 F (No fix indicator) (2+)
+0x26c4e2 314 F (No fix indicator) (inactive)
+0x26c4f0 45 I (Flight Information Message indicator)
+0x26c4fb 200 I (Flight Information Message indicator) (2+)
+0x26c509 386 O (Oceanic alert)
+0x26c517 387 O (Oceanic alert) (2+)
+0x26c525 26 EMRG (Emergency)
+0x26c530 23 ALRT (Alert message)
+0x26c53b 24 ALRT (Alert message) (2+)
+0x26c546 308 DUPE (DUPE indicator)
+0x26c554 303 DUPE (DUPE indicator) (2+)
+0x26c562 309 CLAM (CLAM indicator)
+0x26c570 304 CLAM (CLAM indicator) (2+)
+0x26c57e 393 RAM (RAM indicator)
+0x26c58c 394 RAM (RAM indicator) (2+)
+0x26c59a 152 AIW (AIW indicator)
+0x26c5a8 305 AIW (AIW indicator) (2+)
+0x26c5b6 151 APW (APW indicator)
+0x26c5c4 306 APW (APW indicator) (2+)
+0x26c5d2 68 MSAW (MSAW indicator)
+0x26c5dd 307 MSAW (MSAW indicator) (2+)
+0x26c5eb 399 APM (APM indicator)
+0x26c5f9 400 APM (APM indicator) (2+)
+0x26c607 80 MTCD (MTCD indicator) (text)
+0x26c612 107 MTCD (MTCD indicator) (dot)
+0x26c61d 49 COORD (Coordination Message)
+0x26c628 228 COORD (Coordination Message) part2 - deprecated
+0x26c636 38 TEXT2 (OP_TEXT2 row0)
+0x26c641 212 TEXT2 (OP_TEXT2 row0) (2+)
+0x26c64f 264 CPDLC_E (CPDLC Emergency)
+0x26c65d 265 CPDLC_W (CPDLC Warning)
+0x26c66b 310 A1000 (A1000 warning)
+0x26c679 311 A1000 (A1000 warning) (2+)
+0x26c687 104 S (Mode S mismatch indicator)
+0x26c692 263 S (Mode S mismatch indicator) (2+)
+0x26c6a0 109 NSSR (Assigned SSR code) (if not same as TSSR)
+0x26c6ab 258 NSSR (Assigned SSR code) (if not same as TSSR) (2+)
+0x26c6b9 138 NSSR (A+Assigned SSR code) (if not same as TSSR)
+0x26c6c7 259 NSSR (A+Assigned SSR code) (if not same as TSSR) (2+)
+0x26c6d5 119 RI (Release indicator) - deprecated
+0x26c6e0 112 FLTID (Mode S downloaded callsign) (if available) (toggleable)
+0x26c6eb 108 FLTID (Mode S downloaded callsign) (if available)
+0x26c6f6 110 DHDG (Mode S downloaded heading)
+0x26c701 256 DHDG (Mode S downloaded heading) (unselected track)
+0x26c70f 405 DIAS (Mode S downloaded indicated airspeed)
+0x26c71d 249 DIAS (Mode S downloaded indicated airspeed) (no mnemonic)
+0x26c72b 253 DIAS (Mode S downloaded indicated airspeed) (unselected track)
+0x26c739 111 DGS (Mode S downloaded ground speed)
+0x26c744 257 DGS (Mode S downloaded ground speed) (unselected track)
+0x26c752 404 DMACH (Mode S downloaded Mach number)
+0x26c760 250 DMACH (Mode S downloaded Mach number) (no mnemonic)
+0x26c76e 254 DMACH (Mode S downloaded Mach number) (unselected track)
+0x26c77c 251 DRC (Mode S downloaded rate of climb/descent)
+0x26c78a 255 DRC (Mode S downloaded rate of climb/descent) (unselected track)
+0x26c798 248 DSFL (Mode S downloaded selected flight level) (no mnemonic)
+0x26c7a6 403 DSFL (Mode S downloaded selected flight level)
+0x26c7b4 252 DSFL (Mode S downloaded selected flight level) (unselected track)
+0x26c7c2 22 CALLSIGN
+0x26c7cd 28 NRAC (Number of aircraft)
+0x26c7d8 27 NRAC (Number of aircraft) (unselected track)
+0x26c7e3 268 PFREQ (Pilot monitored frequency)
+0x26c7f1 66 SI (Sector Indicator)
+0x26c7fc 225 SI (Sector Indicator) (2+)
+0x26c80a 12 N/ATYP (Number/Aircraft type)
+0x26c815 188 N/ATYP (Number/Aircraft type) (2+)
+0x26c823 18 N/ATYP (Number/Aircraft type) (unselected track)
+0x26c82e 189 N/ATYP (Number/Aircraft type) (2+) (unselected track)
+0x26c83c 69 ATYP (Aircraft type)
+0x26c847 121 ATYP (Aircraft type) (unselected track)
+0x26c852 70 ATYP/W (Aircraft type/Wake turbulence category)
+0x26c85d 113 ATYP/W (Aircraft type/Wake turbulence category) (unselected track)
+0x26c868 71 WTC (Wake turbulence category)
+0x26c873 186 WTC (Wake turbulence category) (2+)
+0x26c881 118 WTC (Wake turbulence category) (unselected track)
+0x26c88c 187 WTC (Wake turbulence category) (2+) (unselected track)
+0x26c89a 122 /WTC (Wake turbulence category)
+0x26c8a5 184 /WTC (Wake turbulence category) (2+)
+0x26c8b3 123 /WTC (Wake turbulence category) (unselected track)
+0x26c8be 185 /WTC (Wake turbulence category) (2+) (unselected track)
+0x26c8cc 287 WTG (ICAO wake turbulence group)
+0x26c8da 288 WTG (ICAO wake turbulence group) (2+)
+0x26c8e8 289 WTG (ICAO wake turbulence group) (unselected track)
+0x26c8f6 290 WTG (ICAO wake turbulence group) (2+) (unselected track)
+0x26c904 291 /WTG (ICAO wake turbulence group)
+0x26c912 292 /WTG (ICAO wake turbulence group) (2+)
+0x26c920 293 /WTG (ICAO wake turbulence group) (unselected track)
+0x26c92e 294 /WTG (ICAO wake turbulence group) (2+) (unselected track)
+0x26c93c 295 WTG (RECAT-EU wake turbulence group)
+0x26c94a 296 WTG (RECAT-EU wake turbulence group) (2+)
+0x26c958 297 WTG (RECAT-EU wake turbulence group) (unselected track)
+0x26c966 298 WTG (RECAT-EU wake turbulence group) (2+) (unselected track)
+0x26c974 299 /WTG (RECAT-EU wake turbulence group)
+0x26c982 300 /WTG (RECAT-EU wake turbulence group) (2+)
+0x26c990 301 /WTG (RECAT-EU wake turbulence group) (unselected track)
+0x26c99e 302 /WTG (RECAT-EU wake turbulence group) (2+) (unselected track)
+0x26c9ac 106 TSSR (Transponded SSR code)
+0x26c9b7 124 TSSR (Transponded SSR code) (unselected track)
+0x26c9c2 229 TSSR (Transponded SSR code) (not ET)
+0x26c9d0 139 TSSR (Transponded SSR code) (with STCA alert)
+0x26c9de 143 TSSR (A+Transponded SSR code)
+0x26c9ec 144 TSSR (A+Transponded SSR code) (unselected track)
+0x26c9fa 230 TSSR (A+Transponded SSR code) (not ET)
+0x26ca08 16 TSSR (A+Transponded SSR code) (with STCA alert)
+0x26ca13 315 FLTID/TSSR (FLTID or Transponded SSR code) (with STCA alert)
+0x26ca21 316 FLTID/TSSR (FLTID or A+Transponded SSR code) (with STCA alert)
+0x26ca2f 15 AFL (Actual Flight Level)
+0x26ca3a 67 a (Vertical speed indicator)
+0x26ca45 131 CRC (Computed rate of climb)
+0x26ca53 174 CRC (Computed rate of climb) (2+)
+0x26ca61 132 CRC (Computed rate of climb) (unselected track)
+0x26ca6f 175 CRC (Computed rate of climb) (2+) (unselected track)
+0x26ca7d 159 CRC (Computed rate of climb) (with sign)
+0x26ca8b 178 CRC (Computed rate of climb) (with sign) (2+)
+0x26ca99 160 CRC (Computed rate of climb) (with sign) (unselected track)
+0x26caa7 179 CRC (Computed rate of climb) (with sign) (2+) (unselected track)
+0x26cab5 44 COPN/COPX (Entry/Exit point)
+0x26cac0 126 COPN/COPX (Entry/Exit point) (unselected track)
+0x26cacb 75 COPN/COPX (Entry/Exit point) (with holding)
+0x26cad6 127 COPN/COPX (Entry/Exit point) (with holding) (unselected track)
+0x26cae1 40 GS (Ground speed)
+0x26caec 114 GS (Ground speed) (unselected track)
+0x26caf7 395 ADEP (Departure)
+0x26cb05 396 ADEP (Departure) (2+)
+0x26cb13 79 ADES (Destination)
+0x26cb1e 397 ADES (Destination) (2+)
+0x26cb2c 115 ADES (Destination) (unselected track)
+0x26cb37 398 ADES (Destination) (2+) (unselected track)
+0x26cb45 146 TRACK (Ground track) (magnetic)
+0x26cb53 375 TRACK (Ground track) (magnetic) (2+)
+0x26cb61 376 TRACK (Ground track) (magnetic) (unselected track)
+0x26cb6f 377 TRACK (Ground track) (magnetic) (unselected track) (2+)
+0x26cb7d 147 TRACK (Ground track) (true)
+0x26cb8b 378 TRACK (Ground track) (true) (2+)
+0x26cb99 379 TRACK (Ground track) (true) (unselected track)
+0x26cba7 380 TRACK (Ground track) (true) (unselected track) (2+)
+0x26cbb5 149 FCOPX (FIR COPX)
+0x26cbc3 150 FCOPX (FIR COPX) (unselected track)
+0x26cbd1 163 ARWY (Arrival runway)
+0x26cbdf 261 ARWY (Arrival runway) (if set)
+0x26cbed 164 ARWY (Arrival runway) (unselected track)
+0x26cbfb 172 ARWY (Arrival runway) (2+)
+0x26cc09 262 ARWY (Arrival runway) (2+) (if set)
+0x26cc17 173 ARWY (Arrival runway) (2+) (unselected track)
+0x26cc25 270 SID
+0x26cc33 272 SID (unselected track)
+0x26cc41 271 STAR
+0x26cc4f 273 STAR (unselected track)
+0x26cc5d 43 CFL (Cleared Flight Level)
+0x26cc68 324 CFL (Cleared Flight Level) (2+)
+0x26cc76 19 CFL (Cleared Flight Level) (unselected track)
+0x26cc81 246 CFL (Cleared Flight Level) (2+) (unselected track)
+0x26cc8f 65 PEL (Planned Entry Level)
+0x26cc9a 323 PEL (Planned Entry Level) (2+)
+0x26cca8 64 PEL (Planned Entry Level) (unselected track)
+0x26ccb3 322 PEL (Planned Entry Level) (2+) (unselected track)
+0x26ccc1 51 CFL/PEL (Cleared Flight Level/Planned Entry Level)
+0x26cccc 321 CFL/PEL (Cleared Flight Level/Planned Entry Level) (2+)
+0x26ccda 50 CFL/PEL (Cleared Flight Level/Planned Entry Level) (unselected track)
+0x26cce5 320 CFL/PEL (Cleared Flight Level/Planned Entry Level) (2+) (unselected track)
+0x26ccf3 120 RFL (Requested Flight Level)
+0x26ccfe 244 RFL (Requested Flight Level) (2+)
+0x26cd0c 125 RFL (Requested Flight Level) (unselected track)
+0x26cd17 245 RFL (Requested Flight Level) (2+) (unselected track)
+0x26cd25 247 RFL (Requested Flight Level) (0-1) (unselected track)
+0x26cd33 266 PRFL (Pilot Requested Flight Level)
+0x26cd41 53 XFL (Exit Flight Level)
+0x26cd4c 52 XFL (Exit Flight Level) (unselected track)
+0x26cd57 73 SQ (Arrival sequence number)
+0x26cd62 182 SQ (Arrival sequence number) (2+)
+0x26cd70 74 SQ (Arrival sequence number) (unselected track)
+0x26cd7b 183 SQ (Arrival sequence number) (2+) (unselected track)
+0x26cd89 401 ACF (Approach clearance)
+0x26cd97 402 ACF (Approach clearance) (2+)
+0x26cda5 54 AHDG (Assigned heading)
+0x26cdb0 166 AHDG (Assigned heading) (2+)
+0x26cdbe 55 AHDG (Assigned heading) (unselected track)
+0x26cdc9 167 AHDG (Assigned heading) (2+) (unselected track)
+0x26cdd7 47 ASP (Assigned speed)
+0x26cde2 168 ASP (Assigned speed) (2+)
+0x26cdf0 48 ASP (Assigned speed) (unselected track)
+0x26cdfb 169 ASP (Assigned speed) (2+) (unselected track)
+0x26ce09 56 ARC (Assigned vertical rate)
+0x26ce14 170 ARC (Assigned vertical rate) (2+)
+0x26ce22 57 ARC (Assigned vertical rate) (unselected track)
+0x26ce2d 171 ARC (Assigned vertical rate) (2+) (unselected track)
+0x26ce3b 233 NPT (Next route point)
+0x26ce49 234 NPT (Next route point) (unselected track)
+0x26ce57 325 SQ_AMAN (AMAN Arrival sequence number)
+0x26ce65 326 SQ_AMAN (AMAN Arrival sequence number) (2+)
+0x26ce73 327 SQ_AMAN (AMAN Arrival sequence number) (unselected track)
+0x26ce81 328 SQ_AMAN (AMAN Arrival sequence number) (unselected track) (2+)
+0x26ce8f 329 ET SQ_AMAN (AMAN Arrival sequence number)
+0x26ce9d 330 FF (Feeder fix)
+0x26ceab 331 FF (Feeder fix) (2+)
+0x26ceb9 332 FF (Feeder fix) (unselected track)
+0x26cec7 333 FF (Feeder fix) (unselected track) (2+)
+0x26ced5 334 ET FF (Feeder fix)
+0x26cee3 335 MFX (Metering fix)
+0x26cef1 336 MFX (Metering fix) (2+)
+0x26ceff 337 MFX (Metering fix) (unselected track)
+0x26cf0d 338 MFX (Metering fix) (unselected track) (2+)
+0x26cf1b 339 ET MFX (Metering fix)
+0x26cf29 340 MFX_FF (Metering fix or Feeder fix)
+0x26cf37 341 MFX_FF (Metering fix or Feeder fix) (2+)
+0x26cf45 342 MFX_FF (Metering fix or Feeder fix) (unselected track)
+0x26cf53 343 MFX_FF (Metering fix or Feeder fix) (unselected track) (2+)
+0x26cf61 344 ET MFX_FF (Metering fix or Feeder fix)
+0x26cf6f 345 STAFF (STA at Feeder fix)
+0x26cf7d 346 STAFF (STA at Feeder fix) (2+)
+0x26cf8b 347 STAFF (STA at Feeder fix) (unselected track)
+0x26cf99 348 STAFF (STA at Feeder fix) (unselected track) (2+)
+0x26cfa7 349 ET STAFF (STA at Feeder fix)
+0x26cfb5 350 TOM (Time of Metering)
+0x26cfc3 351 TOM (Time of Metering) (2+)
+0x26cfd1 352 TOM (Time of Metering) (unselected track)
+0x26cfdf 353 TOM (Time of Metering) (unselected track) (2+)
+0x26cfed 354 ET TOM (Time of Metering)
+0x26cffb 355 TOM_STAFF (Time of Metering or STA at Feeder fix)
+0x26d009 356 TOM_STAFF (Time of Metering or STA at Feeder fix) (2+)
+0x26d017 357 TOM_STAFF (Time of Metering or STA at Feeder fix) (unselected track)
+0x26d025 358 TOM_STAFF (Time of Metering or STA at Feeder fix) (unselected track) (2+)
+0x26d033 359 ET TOM_STAFF (Time of Metering or STA at Feeder fix)
+0x26d041 360 TTLTTG_FF (Time to Lose/Gain at Feeder fix)
+0x26d04f 361 TTLTTG_FF (Time to Lose/Gain at Feeder fix) (2+)
+0x26d05d 362 TTLTTG_FF (Time to Lose/Gain at Feeder fix) (unselected track)
+0x26d06b 363 TTLTTG_FF (Time to Lose/Gain at Feeder fix) (unselected track) (2+)
+0x26d079 364 ET TTLTTG_FF (Time to Lose/Gain at Feeder fix)
+0x26d087 365 TTL_TTG (Time to Lose/Gain at Metering fix)
+0x26d095 366 TTL_TTG (Time to Lose/Gain at Metering fix) (2+)
+0x26d0a3 367 TTL_TTG (Time to Lose/Gain at Metering fix) (unselected track)
+0x26d0b1 368 TTL_TTG (Time to Lose/Gain at Metering fix) (unselected track) (2+)
+0x26d0bf 369 ET TTL_TTG (Time to Lose/Gain at Metering fix)
+0x26d0cd 370 TTLTTG_MFX_FF (Time to Lose/Gain at Metering fix or Feeder fix)
+0x26d0db 371 TTLTTG_MFX_FF (Time to Lose/Gain at Metering fix or Feeder fix) (2+)
+0x26d105 374 ET TTLTTG_MFX_FF (Time to Lose/Gain at Metering fix or Feeder fix)
+0x26d113 381 OFL (Oceanic cruising Flight Level on OAN)
+0x26d121 382 OFL (Oceanic cruising Flight Level on OAN) (2+)
+0x26d12f 383 OFL (Oceanic cruising Flight Level on OAN) (unselected track)
+0x26d13d 384 OFL (Oceanic cruising Flight Level on OAN) (unselected track) (2+)
+0x26d14b 385 ET OFL (Oceanic cruising Flight Level on OAN)
+0x26d159 388 + (Time restriction indicator in OCM)
+0x26d167 389 + (Time restriction indicator in OCM) (2+)
+0x26d175 390 + (Time restriction indicator in OCM) (unselected track)
+0x26d183 391 + (Time restriction indicator in OCM) (unselected track) (2+)
+0x26d191 392 ET + (Time restriction indicator in OCM)
+0x26d19f 193 OP_TEXT Row1 Part1
+0x26d1ad 216 OP_TEXT Row1 Part1 (2+)
+0x26d1bb 238 OP_TEXT Row1 Part1 (not ET, no mnemonic)
+0x26d1c9 194 OP_TEXT Row1 Part2
+0x26d1d7 217 OP_TEXT Row1 Part2 (2+)
+0x26d1e5 239 OP_TEXT Row1 Part2 (not ET, no mnemonic)
+0x26d1f3 195 OP_TEXT Row1 Part3
+0x26d201 218 OP_TEXT Row1 Part3 (2+)
+0x26d20f 240 OP_TEXT Row1 Part3 (not ET, no mnemonic)
+0x26d21d 278 OP_TEXT Row1 Part4
+0x26d22b 280 OP_TEXT Row1 Part4 (2+)
+0x26d239 282 OP_TEXT Row1 Part4 (not ET, no mnemonic)
+0x26d247 196 OP_TEXT Row2 Part1
+0x26d255 219 OP_TEXT Row2 Part1 (2+)
+0x26d263 241 OP_TEXT Row2 Part1 (not ET, no mnemonic)
+0x26d271 197 OP_TEXT Row2 Part2
+0x26d27f 220 OP_TEXT Row2 Part2 (2+)
+0x26d28d 242 OP_TEXT Row2 Part2 (not ET, no mnemonic)
+0x26d29b 198 OP_TEXT Row2 Part3
+0x26d2a9 221 OP_TEXT Row2 Part3 (2+)
+0x26d2b7 243 OP_TEXT Row2 Part3 (not ET, no mnemonic)
+0x26d2c5 279 OP_TEXT Row2 Part4
+0x26d2d3 281 OP_TEXT Row2 Part4 (2+)
+0x26d2e1 283 OP_TEXT Row2 Part4 (not ET, no mnemonic)
+0x26d2ef 190 MALRT (Manual Alerts) Row1 Part1
+0x26d2fd 213 MALRT (Manual Alerts) Row1 Part1 (2+)
+0x26d30b 191 MALRT (Manual Alerts) Row1 Part2
+0x26d319 214 MALRT (Manual Alerts) Row1 Part2 (2+)
+0x26d327 192 MALRT (Manual Alerts) Row1 Part3
+0x26d335 215 MALRT (Manual Alerts) Row1 Part3 (2+)
+0x26d343 276 MALRT (Manual Alerts) Row1 Part4
+0x26d351 277 MALRT (Manual Alerts) Row1 Part4 (2+)
+0x26d35f 155 OP_TEXT2 Part1
+0x26d36d 222 OP_TEXT2 Part1 (2+)
+0x26d37b 156 OP_TEXT2 Part2
+0x26d389 223 OP_TEXT2 Part2 (2+)
+0x26d397 157 OP_TEXT2 Part3
+0x26d3a5 224 OP_TEXT2 Part3 (2+)
+0x26d3b3 284 OP_TEXT2 Part4
+0x26d3c1 285 OP_TEXT2 Part4 (2+)
+0x26d3cf 10057 Dummy item - List
+0x26d3dd 10031 List V (Flight rules indicator)
+0x26d3eb 10029 List V (Flight rules indicator) (with spaces around)
+0x26d3f9 10043 List * (Unit indicator)
+0x26d407 10047 List CLR (Clearance received flag) (long)
+0x26d415 10046 List CLR (Clearance received flag) (short)
+0x26d423 10051 List Label (Label hidden flag)
+0x26d431 10048 List STS (Ground status)
+0x26d43f 10088 List AN (Area Navigation)
+0x26d44d 10089 List Check indicator (ETWR)
+0x26d45b 10098 List Check indicator (LOAD)
+0x26d469 10099 List Check indicator (SEL)
+0x26d477 10100 List Check indicator (SIL)
+0x26d485 10101 List Check indicator (VFR)
+0x26d493 10102 List Check indicator (TML1)
+0x26d4a1 10103 List Check indicator (TML2)
+0x26d4af 10104 List Check indicator (Resect)
+0x26d4bd 10131 List Check indicator (Dep)
+0x26d4cb 10128 List CLR/DCL/CMT
+0x26d4d9 10130 List CLR/DCL/CMT (short)
+0x26d4e7 10041 List ASSR (Assigned SSR code)
+0x26d4f5 10042 List ASSR (Assigned SSR code) (DEP list)
+0x26d503 10023 List ASSR (A+Assigned SSR code)
+0x26d511 10020 List ASSR (A+Assigned SSR code) (DEP list)
+0x26d51f 10086 List PSSR (Previous SSR code)
+0x26d52d 10087 List PSSR (A+Previous SSR code)
+0x26d53b 10107 List NSSR (Assigned SSR code) (if not same as TSSR)
+0x26d549 10108 List NSSR (A+Assigned SSR code) (if not same as TSSR)
+0x26d557 10054 List ATD (FPL Actual Time of Departure)
+0x26d565 10055 List ATD (FPL Actual Time of Departure) (if different from ETD)
+0x26d573 10076 List ATD (FPL Actual Time of Departure) (if not empty or "0")
+0x26d581 10018 List ETD (FPL Estimated Time of Departure)
+0x26d58f 10019 List ROUTE (FPL route field)
+0x26d59d 10063 List ROUTE (FPL route field) (DEP list, part 1)
+0x26d5ab 10064 List ROUTE (FPL route field) (DEP list, part 2)
+0x26d5b9 10071 List ROUTE (FPL route field) (part 1 of 2)
+0x26d5c7 10072 List ROUTE (FPL route field) (part 2 of 2)
+0x26d5d5 10073 List ROUTE (FPL route field) (part 1 of 3)
+0x26d5e3 10074 List ROUTE (FPL route field) (part 2 of 3)
+0x26d5f1 10075 List ROUTE (FPL route field) (part 3 of 3)
+0x26d5ff 10132 List EAT (Expected Approach Time)
+0x26d60d 10133 List EAT given indicator
+0x26d61b 10070 List EET (FPL Estimated Elapsed Time)
+0x26d629 10070 List EET (FPL Estimated Elapsed Time)
+0x26d637 10033 List ETA (Estimated Time of Arrival)
+0x26d645 10034 List ETN (Estimated Time Over Entry point)
+0x26d653 10016 List ETN (Estimated Time Over sector entry)
+0x26d661 10035 List ETX (Estimated Time Over Exit point)
+0x26d66f 10017 List ETX (Estimated Time Over sector exit)
+0x26d67d 10106 List ETO FCOPN (Estimater Time Over FIR Entry point)
+0x26d68b 10092 List ETO FCOPX (Estimater Time Over FIR Exit point)
+0x26d699 10024 List HP (Holding point)
+0x26d6a7 10036 List ETOHP (Estimater Time Over Holding point)
+0x26d6b5 10013 List AFL (Actual Flight Level)
+0x26d6c3 10001 List PEL (Planned Entry Level)
+0x26d6d1 10002 List CFL (Cleared Flight Level)
+0x26d6df 10049 List CFL (Cleared Flight Level) (DEP list)
+0x26d6ed 10003 List XFL (Exit Flight Level)
+0x26d6fb 10053 List XFL (Exit Flight Level) (DEP list)
+0x26d709 10129 List ACF (Approach clearance)
+0x26d717 10004 List COPN (Entry point)
+0x26d725 10005 List COPX (Exit point)
+0x26d733 10052 List COPX (Exit point) (DEP list)
+0x26d741 10065 List COPX (Exit point) (with holding)
+0x26d74f 10006 List RFL (Requested Flight Level)
+0x26d75d 10062 List RFL (Requested Flight Level) (DEP list)
+0x26d76b 10007 List ADEP (Departure)
+0x26d779 10008 List ADES (Destination)
+0x26d787 10009 List DRWY (Departure runway)
+0x26d795 10050 List DRWY (Departure runway) (DEP list)
+0x26d7a3 10010 List ARWY (Arrival runway)
+0x26d7b1 10011 List SID
+0x26d7bf 10012 List STAR
+0x26d7cd 10014 List SI (Sector Indicator)
+0x26d7db 10061 List SI (Sector Indicator) (DEP list)
+0x26d7e9 10067 List SI (Sector Indicator) (Previous)
+0x26d7f7 10068 List SI (Sector Indicator) (Next)
+0x26d805 10069 List SI (Sector Indicator) (Current)
+0x26d813 10021 List CALLSIGN
+0x26d821 10040 List NRAC (Number of aircraft)
+0x26d82f 10022 List N/ATYP (Number/Aircraft type)
+0x26d83d 10026 List SQ (Arrival sequence number)
+0x26d84b 10027 List a (Vertical speed indicator)
+0x26d859 10028 List ATYP (Aircraft type)
+0x26d867 10032 List WTC (Wake turbulence category)
+0x26d875 10030 List WTC (Wake turbulence category) (with spaces around)
+0x26d883 10081 List WTG (ICAO wake turbulence group)
+0x26d891 10082 List WTG (ICAO wake turbulence group) (with spaces around)
+0x26d89f 10083 List WTG (RECAT-EU wake turbulence group)
+0x26d8ad 10084 List WTG (RECAT-EU wake turbulence group) (with spaces around)
+0x26d8bb 10038 List AHDG (Assigned heading)
+0x26d8c9 10060 List AHDG (Assigned heading) (DEP list)
+0x26d8d7 10037 List ASP (Assigned speed)
+0x26d8e5 10127 List ASP (Assigned speed) (DEP list)
+0x26d8f3 10039 List ARC (Assigned vertical rate)
+0x26d901 10044 List TAS (FPL TAS)
+0x26d90f 10105 List FCOPN (FIR COPN)
+0x26d91d 10045 List FCOPX (FIR COPX)
+0x26d92b 10056 List DSQ (Departure sequence number)
+0x26d939 10058 List OP_TEXT
+0x26d947 10059 List OP_TEXT2
+0x26d955 10066 List EST/DEP/ABT (Manual departure)
+0x26d963 10077 List TML1 POINT
+0x26d971 10078 List TML1 ETO
+0x26d97f 10079 List TML2 POINT
+0x26d98d 10080 List TML2 ETO
+0x26d99b 10085 List DCL (DCL Status indicator)
+0x26d9a9 10090 List ALT1 (FPL alternate airport 1)
+0x26d9b7 10091 List ALT2 (FPL alternate airport 2)
+0x26d9c5 10093 List ATIS (ATIS message identifier)
+0x26d9d3 10094 List CMT (RCD-RMK indicator)
+0x26d9e1 10095 List FText (Free Text)
+0x26d9ef 10096 List TML1 HOLD (hold/xhold)
+0x26d9fd 10097 List TML2 HOLD (hold/xhold)
+0x26da0b 10109 List SQ_AMAN (AMAN Arrival sequence number)
+0x26da19 10110 List FF (Feeder fix)
+0x26da27 10111 List MFX (Metering fix)
+0x26da35 10112 List MFX_FF (Metering fix or Feeder fix)
+0x26da43 10113 List STAFF (STA at Feeder fix)
+0x26da51 10114 List TOM (Time of Metering)
+0x26da5f 10115 List TOM_STAFF (Time of Metering or STA at Feeder fix)
+0x26da6d 10116 List TTLTTG_FF (Time to Lose/Gain at Feeder fix)
+0x26da7b 10117 List TTL_TTG (Time to Lose/Gain at Metering fix)
+0x26da89 10118 List TTLTTG_MFX_FF (Time to Lose/Gain at Metering fix or Feeder fix)
+0x26da97 10125 List CTO (Clearance Time on OAN)
+0x26daa5 10120 List NBT (Not Before Time (OCM))
+0x26dab3 10121 List NLT (Not Later than Time (OCM))
+0x26dac1 10119 List NAT (North Atlantic Track name)
+0x26dacf 10122 List OAN (Oceanic Control Area entry point)
+0x26dadd 10123 List MNR (Oceanic cruising speed on OAN)
+0x26daeb 10124 List OFL (Oceanic cruising Flight Level on OAN)
+0x26daf9 10126 List + (Time restriction indicator in OCM)
+0x26db07 140 ET TSSR (Transponded SSR code)
+0x26db15 29 ET TSSR (A+Transponded SSR code)
+0x26db20 141 ET ASSR (Assigned SSR code)
+0x26db2e 30 ET ASSR (A+Assigned SSR code)
+0x26db39 142 ET PSSR (Previous SSR code)
+0x26db47 31 ET PSSR (A+Previous SSR code)
+0x26db52 32 ET ADEP (Departure)
+0x26db5d 59 ET ADES (Destination)
+0x26db68 274 ET SID
+0x26db76 275 ET STAR
+0x26db84 269 ET ARWY (Arrival runway)
+0x26db92 128 ET RFL (Requested Flight Level)
+0x26dba0 267 ET PRFL (Pilot Requested Flight Level)
+0x26dbae 129 ET TAS (FPL TAS)
+0x26dbbc 130 ET TRACK (Ground track) (magnetic)
+0x26dbca 148 ET TRACK (Ground track) (true)
+0x26dbd8 33 ET ETD/ATD (FPL Estimated/Actual Time of Departure)
+0x26dbe3 34 ET EET (FPL Estimated Elapsed Time)
+0x26dbee 35 ET ALT1 (FPL alternate airport 1)
+0x26dbf9 37 ET ALT2 (FPL alternate airport 2)
+0x26dc04 36 ET EQUIP (FPL equipment field) (COM/NAV) (part 1)
+0x26dc0f 286 ET EQUIP (FPL equipment field) (COM/NAV) (part 2)
+0x26dc1d 137 ET EQUIP (FPL equipment field) (SUR)
+0x26dc2b 135 ET COMP_CS (RTF callsign) (part 1)
+0x26dc39 136 ET COMP_CS (RTF callsign) (part 2)
+0x26dc47 145 ET FLTID (Mode S downloaded callsign)
+0x26dc55 105 ET FLTID (Mode S downloaded callsign) (if error)
+0x26dc60 231 ET FLTADD (Mode S downloaded hex address)
+0x26dc6e 153 ET ARC (Assigned vertical rate)
+0x26dc7c 154 ET CRC (Computed rate of climb)
+0x26dc8a 165 ET CRC (Computed rate of climb) (with sign)
+0x26dc98 158 ET SQ (Arrival sequence number)
+0x26dca6 237 ET NRAC (Number of aircraft)
+0x26dcb4 317 ET STATE (Flight plan state)
+0x26dcc2 318 ET ASI (Assumed Sector Identifier)
+0x26dcd0 319 ET CODE (/+FPL mode S code)
+0x26dcde 1511 ET FIELD15 (FPL route field) Row1 Part1
+0x26dcec 1512 ET FIELD15 (FPL route field) Row1 Part2
+0x26dcfa 1513 ET FIELD15 (FPL route field) Row1 Part3
+0x26dd08 1514 ET FIELD15 (FPL route field) Row1 Part4
+0x26dd16 1521 ET FIELD15 (FPL route field) Row2 Part1
+0x26dd24 1522 ET FIELD15 (FPL route field) Row2 Part2
+0x26dd32 1523 ET FIELD15 (FPL route field) Row2 Part3
+0x26dd40 1524 ET FIELD15 (FPL route field) Row2 Part4
+0x26dd4e 1531 ET FIELD15 (FPL route field) Row3 Part1
+0x26dd5c 1532 ET FIELD15 (FPL route field) Row3 Part2
+0x26dd6a 1533 ET FIELD15 (FPL route field) Row3 Part3
+0x26dd78 1534 ET FIELD15 (FPL route field) Row3 Part4
+0x26dd86 1541 ET FIELD15 (FPL route field) Row4 Part1
+0x26dd94 1542 ET FIELD15 (FPL route field) Row4 Part2
+0x26dda2 1543 ET FIELD15 (FPL route field) Row4 Part3
+0x26ddb0 1544 ET FIELD15 (FPL route field) Row4 Part4
+0x26ddbe 1551 ET FIELD15 (FPL route field) Row5 Part1
+0x26ddcc 1552 ET FIELD15 (FPL route field) Row5 Part2
+0x26ddda 1553 ET FIELD15 (FPL route field) Row5 Part3
+0x26dde8 1554 ET FIELD15 (FPL route field) Row5 Part4
+0x26ddf6 1561 ET FIELD15 (FPL route field) Row6 Part1
+0x26de04 1562 ET FIELD15 (FPL route field) Row6 Part2
+0x26de12 1563 ET FIELD15 (FPL route field) Row6 Part3
+0x26de20 1564 ET FIELD15 (FPL route field) Row6 Part4
+0x26de2e 1571 ET FIELD15 (FPL route field) Row7 Part1
+0x26de3c 1572 ET FIELD15 (FPL route field) Row7 Part2
+0x26de4a 1573 ET FIELD15 (FPL route field) Row7 Part3
+0x26de58 1574 ET FIELD15 (FPL route field) Row7 Part4
+0x26de66 1581 ET FIELD15 (FPL route field) Row8 Part1
+0x26de74 1582 ET FIELD15 (FPL route field) Row8 Part2
+0x26de82 1583 ET FIELD15 (FPL route field) Row8 Part3
+0x26de90 1584 ET FIELD15 (FPL route field) Row8 Part4
+0x26de9e 1591 ET FIELD15 (FPL route field) Row9 Part1
+0x26deac 1592 ET FIELD15 (FPL route field) Row9 Part2
+0x26deba 1593 ET FIELD15 (FPL route field) Row9 Part3
+0x26dec8 1594 ET FIELD15 (FPL route field) Row9 Part4
+0x26ded6 1811 ET FIELD18 (FPL remarks field) Row1 Part1
+0x26dee4 1812 ET FIELD18 (FPL remarks field) Row1 Part2
+0x26def2 1813 ET FIELD18 (FPL remarks field) Row1 Part3
+0x26df00 1814 ET FIELD18 (FPL remarks field) Row1 Part4
+0x26df0e 1821 ET FIELD18 (FPL remarks field) Row2 Part1
+0x26df1c 1822 ET FIELD18 (FPL remarks field) Row2 Part2
+0x26df2a 1823 ET FIELD18 (FPL remarks field) Row2 Part3
+0x26df38 1824 ET FIELD18 (FPL remarks field) Row2 Part4
+0x26df46 1831 ET FIELD18 (FPL remarks field) Row3 Part1
+0x26df54 1832 ET FIELD18 (FPL remarks field) Row3 Part2
+0x26df62 1833 ET FIELD18 (FPL remarks field) Row3 Part3
+0x26df70 1834 ET FIELD18 (FPL remarks field) Row3 Part4
+0x26df7e 1841 ET FIELD18 (FPL remarks field) Row4 Part1
+0x26df8c 1842 ET FIELD18 (FPL remarks field) Row4 Part2
+0x26df9a 1843 ET FIELD18 (FPL remarks field) Row4 Part3
+0x26dfa8 1844 ET FIELD18 (FPL remarks field) Row4 Part4
+0x26dfb6 1851 ET FIELD18 (FPL remarks field) Row5 Part1
+0x26dfc4 1852 ET FIELD18 (FPL remarks field) Row5 Part2
+0x26dfd2 1853 ET FIELD18 (FPL remarks field) Row5 Part3
+0x26dfe0 1854 ET FIELD18 (FPL remarks field) Row5 Part4
+0x26dfee 1861 ET FIELD18 (FPL remarks field) Row6 Part1
+0x26dffc 1862 ET FIELD18 (FPL remarks field) Row6 Part2
+0x26e00a 1863 ET FIELD18 (FPL remarks field) Row6 Part3
+0x26e018 1864 ET FIELD18 (FPL remarks field) Row6 Part4
+0x26e026 1911 ET OP_TEXT (Same row with MALRT) Row1 Part1
+0x26e034 1912 ET OP_TEXT (Same row with MALRT) Row1 Part2
+0x26e042 1913 ET OP_TEXT (Same row with MALRT) Row1 Part3
+0x26e050 1914 ET OP_TEXT (Same row with MALRT) Row1 Part4
+0x26e05e 1921 ET OP_TEXT (Same row with MALRT) Row2 Part1
+0x26e06c 1922 ET OP_TEXT (Same row with MALRT) Row2 Part2
+0x26e07a 1923 ET OP_TEXT (Same row with MALRT) Row2 Part3
+0x26e088 1924 ET OP_TEXT (Same row with MALRT) Row2 Part4
+0x26e096 2211 ET OP_TEXT (Different row with MALRT) Row1 Part1
+0x26e0a4 2212 ET OP_TEXT (Different row with MALRT) Row1 Part2
+0x26e0b2 2213 ET OP_TEXT (Different row with MALRT) Row1 Part3
+0x26e0c0 2214 ET OP_TEXT (Different row with MALRT) Row1 Part4
+0x26e0ce 2221 ET OP_TEXT (Different row with MALRT) Row2 Part1
+0x26e0dc 2222 ET OP_TEXT (Different row with MALRT) Row2 Part2
+0x26e0ea 2223 ET OP_TEXT (Different row with MALRT) Row2 Part3
+0x26e0f8 2224 ET OP_TEXT (Different row with MALRT) Row2 Part4
+0x26e106 2011 ET OP_TEXT2 Row1 Part1
+0x26e114 2012 ET OP_TEXT2 Row1 Part2
+0x26e122 2013 ET OP_TEXT2 Row1 Part3
+0x26e130 2014 ET OP_TEXT2 Row1 Part4
+0x26e13e 2111 ET MALRT (Manual Alerts) Row1 Part1
+0x26e14c 2112 ET MALRT (Manual Alerts) Row1 Part2
+0x26e15a 2113 ET MALRT (Manual Alerts) Row1 Part3
+0x26e168 2114 ET MALRT (Manual Alerts) Row1 Part4
+0x26e176 2311 ET FMF Row1 Part1
+0x26e184 2312 ET FMF Row1 Part2
+0x26e192 2313 ET FMF Row1 Part3
+0x26e1a0 2314 ET FMF Row1 Part4
+0x26e1ae 2411 ET OCM (Oceanic Clearance Message) Row1 Part1
+0x26e1bc 2412 ET OCM (Oceanic Clearance Message) Row1 Part2
+0x26e1ca 2413 ET OCM (Oceanic Clearance Message) Row1 Part3
+0x26e1d8 2414 ET OCM (Oceanic Clearance Message) Row1 Part4
+0x26e1e6 2421 ET OCM (Oceanic Clearance Message) Row2 Part1
+0x26e1f4 2422 ET OCM (Oceanic Clearance Message) Row2 Part2
+0x26e202 2423 ET OCM (Oceanic Clearance Message) Row2 Part3
+0x26e210 2424 ET OCM (Oceanic Clearance Message) Row2 Part4
+0x26e21e 2431 ET OCM (Oceanic Clearance Message) Row3 Part1
+0x26e22c 2432 ET OCM (Oceanic Clearance Message) Row3 Part2
+0x26e23a 2433 ET OCM (Oceanic Clearance Message) Row3 Part3
+0x26e248 2434 ET OCM (Oceanic Clearance Message) Row3 Part4
+0x26e256 2441 ET OCM (Oceanic Clearance Message) Row4 Part1
+0x26e264 2442 ET OCM (Oceanic Clearance Message) Row4 Part2
+0x26e272 2443 ET OCM (Oceanic Clearance Message) Row4 Part3
+0x26e280 2444 ET OCM (Oceanic Clearance Message) Row4 Part4
+0x26e296 1 Open Extended label
+0x26e29f 159 Open Extended label (click) / Toggle minimised label (shift+click)
+0x26e2ad 114 Edit ATIS letter
+0x26e2b8 112 Edit FText
+0x26e2c3 11 Edit OP_TEXT
+0x26e2ce 2 Edit OP_TEXT2
+0x26e2d9 3 Toggle Units
+0x26e2e4 4 Toggle Callsign highlight
+0x26e2ef 116 Toggle ADES highlight
+0x26e2fa 160 Toggle AFL highlight
+0x26e308 24 Toggle ATYP highlight
+0x26e313 117 Toggle FLTID/TSSR highlight
+0x26e31e 103 Toggle GS highlight
+0x26e329 104 Toggle WTC highlight
+0x26e334 106 Toggle WTG highlight
+0x26e33f 5 Toggle Mark
+0x26e34a 7 Toggle Freq
+0x26e355 8 Toggle Inbound clearance flag
+0x26e360 9 Toggle Military coordination flag
+0x26e36b 119 Toggle No Fix flag
+0x26e376 42 Toggle SI frequency
+0x26e381 39 Toggle Route draw (MTCD+SAP) (with autohide)
+0x26e38c 99 Toggle Route draw (MTCD+SAP)
+0x26e397 140 Toggle Route draw (MTCD only) (with autohide)
+0x26e3a5 141 Toggle Route draw (MTCD only)
+0x26e3b3 142 Toggle Route draw (SAP only) (with autohide)
+0x26e3c1 143 Toggle Route draw (SAP only)
+0x26e3cf 28 Toggle Mode S data
+0x26e3da 118 Toggle Check indicator (ETWR)
+0x26e3e5 126 Toggle Check indicator (LOAD)
+0x26e3f0 127 Toggle Check indicator (SEL)
+0x26e3fb 128 Toggle Check indicator (SIL)
+0x26e409 129 Toggle Check indicator (VFR)
+0x26e417 130 Toggle Check indicator (TML1)
+0x26e425 131 Toggle Check indicator (TML2)
+0x26e433 132 Toggle Check indicator (Resect)
+0x26e441 163 Toggle Check indicator (Dep)
+0x26e44f 6 Open Callsign menu
+0x26e45a 22 Open AFL menu
+0x26e465 108 Open AFL menu / Toggle enhanced AFL display
+0x26e470 161 Open AFL menu / Toggle AFL highlight
+0x26e47e 12 Open CFL menu
+0x26e489 109 Open CFL menu (DEP List)
+0x26e494 139 Open CFL/PEL menu
+0x26e4a2 44 Open CFL/PEL menu (deprecated)
+0x26e4ad 68 Open PEL menu
+0x26e4b8 59 Open RFL menu
+0x26e4c3 105 Open XFL menu
+0x26e4ce 14 Open AHDG menu
+0x26e4d9 96 Open AHDG menu (DEP List)
+0x26e4e4 15 Open ASP menu
+0x26e4ef 16 Open ARC menu
+0x26e4fa 27 Open SQ menu
+0x26e505 45 Open Waypoint menu
+0x26e510 62 Open ASSR menu
+0x26e51b 69 Open Tactical transfer menu
+0x26e526 1001 Open FPL Window
+0x26e534 50 Toggle ADES display
+0x26e53f 107 Toggle enhanced AFL display
+0x26e54a 51 Toggle ATYP/W display
+0x26e555 52 Toggle GS display
+0x26e560 53 Toggle N/ATYP display
+0x26e56b 54 Toggle WTC display
+0x26e576 58 Toggle ATYP display
+0x26e581 61 Toggle FCOPX display
+0x26e58c 63 Toggle CRC display
+0x26e597 64 Toggle RWY display
+0x26e5a2 162 Toggle TTLTTG display
+0x26e5b0 72 Toggle DSFL display
+0x26e5bb 73 Toggle DIAS display
+0x26e5c6 74 Toggle DMACH display
+0x26e5d1 75 Toggle DHDG display
+0x26e5dc 76 Toggle DRC display
+0x26e5e7 77 Toggle DGS display
+0x26e5f2 65 Open Stack Manager Window
+0x26e5fd 70 Open Tactical Info Window
+0x26e608 67 Toggle Label display
+0x26e613 133 Ack RJC or FAIL AHDG coord / Clear value / Assign present heading
+0x26e621 134 Ack RJC or FAIL ARC coord / Clear value
+0x26e62f 71 Ack RJC or FAIL ASP coord / Clear value
+0x26e63a 78 Open PDC Window
+0x26e645 79 Open CPDLC Emergency Acknowledgement menu
+0x26e650 80 CPDLC Warning functions
+0x26e65b 81 Send CPDLC Squawk SSR
+0x26e666 82 Open CPDLC Current Message Window (AHDG)
+0x26e671 83 Open CPDLC Current Message Window (ASP)
+0x26e67c 84 Open CPDLC Current Message Window (RFL)
+0x26e687 85 Open CPDLC Current Message Window (NPT)
+0x26e692 88 Open CPDLC Current Message Window (CPDLC_W)
+0x26e69d 86 Acknowledge PFREQ
+0x26e6a8 89 Open DSQ menu
+0x26e6b3 90 DSQ number decrement
+0x26e6be 91 DSQ number increment
+0x26e6c9 93 Open Time menu (ATD)
+0x26e6d4 164 Open Time menu (EAT)
+0x26e6e2 92 Open Time menu (ETD)
+0x26e6ed 94 Open Time menu (SLOT)
+0x26e6f8 95 Open Time menu (EOBT)
+0x26e703 147 Open Time menu (NBT)
+0x26e711 148 Open Time menu (NLT)
+0x26e71f 97 No function
+0x26e72a 98 Reset ATD to ETD
+0x26e735 100 Assume/Transfer
+0x26e740 101 Toggle EST/DEP/ABT
+0x26e74b 110 Open Vertical Aid Window
+0x26e756 120 Toggle TML1 HOLD/XHOLD
+0x26e761 121 Toggle TML2 HOLD/XHOLD
+0x26e76c 122 Open DCL Window
+0x26e777 155 Open DCL Window / Open PDC Window
+0x26e785 123 Acknowledge SID allocation
+0x26e790 124 Acknowledge STAR allocation
+0x26e79b 125 Open CMT Pop-up
+0x26e7a6 135 Invoke SEP tool
+0x26e7b4 136 Invoke SEP tool with VSEP
+0x26e7c2 137 Find ASSR
+0x26e7d0 138 Find PSSR
+0x26e7de 144 Acknowledge OCM
+0x26e7ec 145 Acknowledge/clear OCM NBT
+0x26e7fa 146 Acknowledge/clear OCM NLT
+0x26e808 149 Toggle Oceanic Level Highlight
+0x26e816 150 Acknowledge OCM / Toggle OFL Highlight
+0x26e824 151 Toggle Level Band Highlight (AFL)
+0x26e832 152 Toggle Level Band Highlight (XFL)
+0x26e840 153 Acknowledge AIW alert
+0x26e84e 154 Open Oceanic Time Restriction Window
+0x26e85c 156 Toggle ACF field color
+0x26e86a 157 Clear approach clearance
+0x26e878 158 Toggle minimised label
+0x26e886 165 Toggle EAT given indicator
+0x26e8e1 6 Label
+0x26e903 10  Callsign
+0x26e965 2 -
+0x26e9e9 4 ETO
+0x26ea50 10  Callsign
+0x26eaf6 10  Callsign
+0x26eb9c 10  Callsign
+0x26ec42 10  Callsign
+0x26ecd8 10  Callsign
+0x26ed6e 10  Callsign
+0x26ee04 10  Callsign
+0x26ee9a 10  Callsign

@@ -1,0 +1,47 @@
+// Self-check of the data loaders and the vatSys coverage rule, without EuroScope:
+//   cl /EHsc /utf-8 /DJS_TEST selftest.cpp gdiplus.lib && selftest.exe <dir of ground.txt>
+#include "JurinasSector.cpp"
+#include <cassert>
+int idOf(const char* id) { for (int i = 0; i < (int)g_sectors.size(); i++) if (g_sectors[i].id == id) return i; return -1; }
+int main(int argc, char** argv) {
+    std::string d = argc > 1 ? argv[1] : "";
+    loadGround(d + "ground.txt");
+    loadSectors(d + "sectors.txt");
+    size_t items = 0, bytes = 0;
+    for (auto& a : g_ground) {
+        items += a.s.items.size();
+        bytes += a.s.items.capacity() * sizeof(Item) + a.s.pts.capacity() * sizeof(float);
+        for (auto& t : a.s.texts) bytes += sizeof(t) + (t.capacity() > 7 ? (t.capacity() + 1) * 2 : 0);
+    }
+    printf("airports %u items %u (%.1f MB) sectors %u\n", (unsigned)g_ground.size(), (unsigned)items, bytes / 1048576.0,
+           (unsigned)g_sectors.size());
+    assert(g_ground.size() > 50 && g_sectors.size() > 200);
+    // ground points are offsets from the airport corner: the first ZBAA item maps back into its bounds
+    for (auto& a : g_ground)
+        if (a.icao == "ZBAA") {
+            const Item& it = a.s.items[0];
+            double lat = a.s.rlat + a.s.pts[2 * it.p0], lon = a.s.rlon + a.s.pts[2 * it.p0 + 1];
+            assert(lat >= a.lat0 - 0.02 && lat <= a.lat1 + 0.02 && lon >= a.lon0 - 0.02 && lon <= a.lon1 + 0.02);
+        }
+    // map layers of a FIR
+    g_dir = d;
+    FirMap* m = loadMap("ZBPE");
+    size_t mb = m->s.items.capacity() * sizeof(Item) + m->s.pts.capacity() * sizeof(float);
+    printf("ZBPE map: layers %u items %u (%.1f MB)\n", (unsigned)m->layers.size(), (unsigned)m->s.items.size(), mb / 1048576.0);
+    assert(m->layers.size() > 50 && m->s.items.size() > 1000);
+    size_t texts = 0, syms = 0;
+    for (auto& it : m->s.items) { texts += it.kind == 'T'; syms += it.kind == 'S'; }
+    assert(texts > 100 && syms > 100);
+    assert(keyOf("ZBAA_E__CTR") == "ZBAA_E_CTR");
+    int bj = idOf("ZBPE.BJ"), bje = idOf("ZBPE.BJE"), bje1 = idOf("ZBPE.BJE1");
+    assert(bj >= 0 && bje >= 0 && bje1 >= 0 && g_sectors[bje1].parent == bje && g_sectors[bje].parent == bj);
+    // only ZBAA_CTR online: it covers its splits
+    std::vector<Holder> hs = { { "ZBAA_CTR", "ZBAA_CTR", g_sectors[bj].khz, true } };
+    auto o = owners(hs);
+    assert(o[bje1] == 0 && o[bje] == 0);
+    // ZBAA_E_CTR opens: E and E1 leave the parent
+    hs.push_back({ "ZBAA_E_CTR", "ZBAA_E_CTR", g_sectors[bje].khz, false });
+    o = owners(hs);
+    assert(o[bje] == 1 && o[bje1] == 1 && o[idOf("ZBPE.BJN1")] == 0);
+    puts("ok");
+}

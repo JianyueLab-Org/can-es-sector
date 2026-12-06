@@ -1,0 +1,9 @@
+__pycache__/
+tools/unresolved.txt
+# written by EuroScope at runtime
+*.rwy
+*.log
+
+.sentry-native/
+perf.on
+phase.on

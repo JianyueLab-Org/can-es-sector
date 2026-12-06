@@ -1,0 +1,22 @@
+DisplayTypeName:Standard ES radar screen
+DisplayTypeNeedRadarContent:1
+DisplayTypeGeoReferenced:1
+SECTORFILE:
+SECTORTITLE:
+SHOWC:1
+SHOWSB:0
+BELOW:0
+ABOVE:0
+LEADER:3
+SHOWLEADER:1
+TURNLEADER:0
+HISTORY_DOTS:5
+SIMULATION_MODE:1
+DISABLEPANNING:0
+DISABLEZOOMING:0
+DisplayRotation:0
+TAGFAMILY:jurinas-sector
+PLUGIN:JurinasSector:JurinasFir:ZYSH
+PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 60c3ae08 dd1a9aed 365f496a 0af7651b fec4a5f7 4bca92cd
+PLUGIN:JurinasSector:JurinasGround:1
+WINDOWAREA:49.065000:116.562424:50.065000:118.104242
