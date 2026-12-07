@@ -1,0 +1,20 @@
+# JurinasSector colours (CAN-sector theme, tools/apply_theme.py): name RRGGBBAA
+Own	FDBF6FFF
+Hue0	9ED2FDFF
+Hue1	E0B4B4FF
+Hue2	B4A0C8FF
+Hue3	8FA07AFF
+Hue4	A0B4E0FF
+Hue5	7FB5B0FF
+Hue6	C8B46EFF
+Hue7	A0A0A0FF
+LabelText	EAEAEAFF
+LabelPlate	262626D7
+ButtonText	EAEAEAFF
+ButtonPlate	313131E6
+ButtonEdge	7F7F7FFF
+Halo	1C1C1CB4
+Hover	F5F5F7FF
+ProcFix	A0A0A0FF
+ProcName	7FA8CCFF
+Handover	FACD89FF

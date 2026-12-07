@@ -15,7 +15,7 @@ SIMULATION_MODE:4
 DISABLEPANNING:0
 DISABLEZOOMING:0
 DisplayRotation:0
-TAGFAMILY:jurinas-sector
+TAGFAMILY:CAN-sector
 PLUGIN:JurinasSector:JurinasFir:ZSHA
 PLUGIN:JurinasSector:JurinasLayers:d6c59310
 PLUGIN:JurinasSector:JurinasGround:1

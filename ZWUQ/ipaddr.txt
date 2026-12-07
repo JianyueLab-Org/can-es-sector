@@ -1,0 +1,4 @@
+fsd.ceruleanavi.net CAN-Tokyo
+hz.cn.fsd.ceruleanavi.net CAN-Hangzhou
+bj.cn.fsd.ceruleanavi.net CAN-Beijing
+hk.cn.fsd.ceruleanavi.net CAN-HongKong

@@ -15,7 +15,7 @@ SIMULATION_MODE:1
 DISABLEPANNING:0
 DISABLEZOOMING:0
 DisplayRotation:0
-TAGFAMILY:jurinas-sector
+TAGFAMILY:CAN-sector
 PLUGIN:JurinasSector:JurinasFir:ZYSH
 PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 f00682c3 b34a1356 f0298f65 efb1baff fec4a5f7 4bca92cd
 PLUGIN:JurinasSector:JurinasGround:1

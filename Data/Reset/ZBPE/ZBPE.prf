@@ -8,12 +8,9 @@ Plugins	Plugin1Display1	Ground Radar display
 Plugins	Plugin2	\..\Data\Plugins\GRplugin\GRplugin.dll
 Plugins	Plugin2Display0	Standard ES radar screen
 Plugins	Plugin2Display1	Ground Radar display
-Plugins	Plugin3	\..\Data\Plugins\MTEP\MTEP.dll
+Plugins	Plugin3	\..\Data\Plugins\RDF\RDFPlugin.dll
 Plugins	Plugin3Display0	Standard ES radar screen
 Plugins	Plugin3Display1	Ground Radar display
-Plugins	Plugin4	\..\Data\Plugins\RDF\RDFPlugin.dll
-Plugins	Plugin4Display0	Standard ES radar screen
-Plugins	Plugin4Display1	Ground Radar display
 Settings	SettingsfileTAGS	\..\Data\Settings\Tag.txt
 Settings	SettingsfileSYMBOLOGY	\..\Data\Settings\Symbology.txt
 Settings	performance	\..\Data\Settings\AircraftPerformance.txt
@@ -35,6 +32,7 @@ Settings	SettingsfileTAXIOUT	\..\Data\Settings\Lists.txt
 Settings	SettingsfileTAKEOFF	\..\Data\Settings\Lists.txt
 Settings	SettingsfileADCS	\..\Data\Settings\Lists.txt
 Settings	SettingsfileTAXIIN	\..\Data\Settings\Lists.txt
+Settings	ipaddr	\..\ipaddr.txt
 ASRFastKeys	1	\ACC\ZBAA_CTR.asr
 ASRFastKeys	2	\APP\ZBAA_APP.asr
 ASRFastKeys	3	\TWR\ZBAA_TWR.asr
@@ -47,4 +45,5 @@ ASRFastKeys	9	\ACC\ZBHH_CTR.asr
 RecentFiles	Recent1	\ACC\ZBAA_CTR.asr
 LastSession	callsign	ZBAA_CTR
 LastSession	facility	6
-LastSession	tovatsim	1
+LastSession	tovatsim	0
+LastSession	server	CAN-Tokyo

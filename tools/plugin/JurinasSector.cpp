@@ -1,4 +1,4 @@
-// JurinasSector - EuroScope plugin for jurinas-sector.
+// JurinasSector - EuroScope plugin for CAN-sector.
 //
 //  * Ground map: draws ground.txt (built by tools/build_es.py from ground.json/style.json and
 //    vatSys Ground.xml) with real alpha and anti-aliasing, below the targets.
@@ -12,6 +12,11 @@
 //  * Map layers: every vatSys map (maps/<FIR>.txt: lines, fills, texts, fix/navaid symbols) is drawn
 //    here instead of by EuroScope, into its cached background bitmap. The ASR names the FIR and the
 //    open layers; the MAPS button (top right) or .jmap opens the layer menu.
+//
+//  * Hold left ALT over a fix, navaid or airport: it is ringed and named, with its Chinese name
+//    (NAIP) and frequency (points.txt).
+//
+//  * Tag items ALT / CFL / GS in units chosen per aircraft; click L/M/H for the Units menu.
 //
 // Commands (per radar screen, saved in the ASR):  .jsec  live sectors on/off   .jgnd  ground map on/off
 //                                                 .jhdo  arrival handover altitudes   .jstar  STARs
@@ -475,6 +480,29 @@ static void loadProcs(const std::string& path) {
     }
 }
 
+// ALT-hover points: P kind ident lat lon chinese-name frequency  (kind V VOR, N NDB, F fix, A airport;
+// written by the build from the sector files, Chinese names from NAIP; "-" = none)
+struct NamedPoint { double lat, lon; char kind; std::wstring text; };
+static std::vector<NamedPoint> g_points;
+static void loadPoints(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        auto t = split(l, '\t');
+        if (t[0] != "P" || t.size() < 7) continue;
+        NamedPoint p;
+        p.kind = t[1].empty() ? 'F' : t[1][0];
+        p.lat = atof(t[3].c_str());
+        p.lon = atof(t[4].c_str());
+        std::string s = t[2];
+        if (t[5] != "-") s += "  " + t[5];
+        if (t[6] != "-") s += "\n" + t[6];
+        p.text = widen(s);
+        g_points.push_back(std::move(p));
+    }
+}
+
 // ------------------------------------------------------------------ live coverage
 struct Holder { std::string key, callsign; int khz; bool me; };
 
@@ -768,6 +796,49 @@ public:
         return m.DistanceTo(n);
     }
 
+    // Left ALT held: the point (fix, navaid, airport) nearest the mouse within 14 px is ringed and
+    // named, with its Chinese name and frequency. Redrawn every frame while ALT is held.
+    bool hoverShown = false;
+    void drawHover(G::Graphics& g, Type& type, const RECT& r) {
+        bool alt = (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0;
+        if (!alt) {
+            if (hoverShown) { hoverShown = false; RequestRefresh(); }   // clears the ring
+            return;
+        }
+        RequestRefresh();
+        POINT sc;
+        GetCursorPos(&sc);
+        HWND w = WindowFromPoint(sc);
+        DWORD pid = 0;
+        if (!w || (GetWindowThreadProcessId(w, &pid), pid != GetCurrentProcessId())) return;
+        POINT c = sc;
+        ScreenToClient(w, &c);
+        if (!PtInRect(&r, c)) return;
+        const int R = 14;
+        CPosition cp = ConvertCoordFromPixelToPosition(c);
+        CPosition ex = ConvertCoordFromPixelToPosition(POINT{ c.x + R, c.y });
+        CPosition ey = ConvertCoordFromPixelToPosition(POINT{ c.x, c.y + R });
+        double dlat = std::max(fabs(ey.m_Latitude - cp.m_Latitude), fabs(ex.m_Latitude - cp.m_Latitude)) * 1.5;
+        double dlon = std::max(fabs(ex.m_Longitude - cp.m_Longitude), fabs(ey.m_Longitude - cp.m_Longitude)) * 1.5;
+        const NamedPoint* best = nullptr;
+        G::PointF bestAt;
+        double bestD = R * R;
+        for (auto& p : g_points) {
+            if (fabs(p.lat - cp.m_Latitude) > dlat || fabs(p.lon - cp.m_Longitude) > dlon) continue;
+            G::PointF q = px(p.lat, p.lon);
+            double d = (q.X - c.x) * (q.X - c.x) + (q.Y - c.y) * (q.Y - c.y);
+            // a navaid or airport wins over a fix on the same spot
+            if (d < bestD || (best && d <= bestD + 1 && best->kind == 'F' && p.kind != 'F')) { best = &p; bestD = d; bestAt = q; }
+        }
+        hoverShown = best != nullptr;
+        if (!best) return;
+        G::Color hi = col("Hover", G::Color(255, 245, 220, 110));
+        G::Pen halo(G::Color(170, 0, 0, 0), 4.5f), ring(hi, 2.2f);
+        g.DrawEllipse(&halo, bestAt.X - 9, bestAt.Y - 9, 18.0f, 18.0f);
+        g.DrawEllipse(&ring, bestAt.X - 9, bestAt.Y - 9, 18.0f, 18.0f);
+        type.draw(g, best->text, G::PointF(bestAt.X + 16, bestAt.Y - 16), 14, hi, G::Color(225, 12, 14, 16), true);
+    }
+
     G::PointF px(double lat, double lon) {
         CPosition p;
         p.m_Latitude = lat;
@@ -800,7 +871,7 @@ public:
         g.SetInterpolationMode(G::InterpolationModeNearestNeighbor);  // labels are copied 1:1
         RECT r = GetRadarArea();
         g.SetClip(G::Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
-        if (phase == REFRESH_PHASE_AFTER_LISTS) { drawMenuButton(g, type, r); return; }
+        if (phase == REFRESH_PHASE_AFTER_LISTS) { drawMenuButton(g, type, r); drawHover(g, type, r); return; }
         // where the background was drawn: a pan moves this point, see drawPanStrips
         bbAnchor = ConvertCoordFromPixelToPosition(POINT{ (r.left + r.right) / 2, (r.top + r.bottom) / 2 });
         bbAt = px(bbAnchor.m_Latitude, bbAnchor.m_Longitude);
@@ -1326,15 +1397,97 @@ public:
     }
 };
 
+// ------------------------------------------------------------------ tag units
+// Altitude, CFL and ground speed tag items in units chosen per aircraft: a click on the wake
+// category (L/M/H) opens the Units menu, altitude and speed picked separately. Default metric, as
+// TopSky shows them here (vatSys LevelTools): altitude 4-digit tens of metres (0980), GS km/h.
+// Imperial: F321 / A045 (hundreds of feet, A below the transition altitude), GS N450 (knots).
+enum { TI_ALT = 1, TI_CFL = 2, TI_GS = 3, FN_UNITS = 1,
+       FN_ALT_M = 11, FN_ALT_FT = 12, FN_SPD_KMH = 13, FN_SPD_KT = 14 };
+struct Units { bool altFt = false, spdKt = false; };
+
+// China metric RVSM levels (m) and the flight levels flown for them (100 ft), as in TopSkyAirspace LEVELS
+static const int METRIC_LEVELS[][2] = {
+    {600, 20}, {900, 30}, {1200, 39}, {1500, 49}, {1800, 59}, {2100, 69}, {2400, 79}, {2700, 89},
+    {3000, 98}, {3300, 108}, {3600, 118}, {3900, 128}, {4200, 138}, {4500, 148}, {4800, 157},
+    {5100, 167}, {5400, 177}, {5700, 187}, {6000, 197}, {6300, 207}, {6600, 217}, {6900, 226},
+    {7200, 236}, {7500, 246}, {7800, 256}, {8100, 266}, {8400, 276}, {8900, 291}, {9200, 301},
+    {9500, 311}, {9800, 321}, {10100, 331}, {10400, 341}, {10700, 351}, {11000, 361}, {11300, 371},
+    {11600, 381}, {11900, 391}, {12200, 401}, {12500, 411}, {13100, 430}, {13700, 449}, {14300, 469},
+    {14900, 489}, {15500, 509}, {16100, 528}};
+
+// feet -> tens of metres; on (within 100 ft of) a metric level's flight level, that level's metres
+static int tensOfMetres(int ft) {
+    for (auto& l : METRIC_LEVELS)
+        if (abs(ft - l[1] * 100) <= 100) return l[0] / 10;
+    return (int)lround(ft * 0.3048 / 10);
+}
+static void fmtAlt(char* out, int ft, bool feet, int ta) {
+    if (feet) snprintf(out, 16, "%c%03d", ft >= ta ? 'F' : 'A', (int)lround(ft / 100.0));
+    else snprintf(out, 16, "%04d", tensOfMetres(ft));
+}
+
 // ------------------------------------------------------------------ plugin
 class Plugin : public CPlugIn {
 public:
-    Plugin() : CPlugIn(COMPATIBILITY_CODE, NAME, "1.0", "jurinas-sector", "jurinas-sector") {
+    std::map<std::string, Units> units;   // by callsign, this session only
+    std::string unitsFor;                 // aircraft whose Units menu is open
+
+    void OnGetTagItem(CFlightPlan fp, CRadarTarget rt, int code, int, char s[16], int*, COLORREF*, double*) override {
+        s[0] = 0;
+        const char* cs = fp.IsValid() ? fp.GetCallsign() : rt.IsValid() ? rt.GetCallsign() : nullptr;
+        if (!cs) return;
+        Units u;
+        auto it = units.find(cs);
+        if (it != units.end()) u = it->second;
+        int ta = GetTransitionAltitude();
+        if (code == TI_ALT && rt.IsValid()) {
+            CRadarTargetPositionData p = rt.GetPosition();
+            int fl = p.GetFlightLevel();
+            fmtAlt(s, fl >= ta ? fl : p.GetPressureAltitude(), u.altFt, ta);
+        } else if (code == TI_CFL && fp.IsValid()) {
+            int c = fp.GetClearedAltitude();
+            if (c == 1) strcpy_s(s, 16, "ILS");
+            else if (c == 2) strcpy_s(s, 16, "VA");
+            else if (c > 2) fmtAlt(s, c, u.altFt, ta);
+        } else if (code == TI_GS && rt.IsValid()) {
+            int kt = rt.GetGS();
+            if (u.spdKt) snprintf(s, 16, "N%03d", kt);
+            else snprintf(s, 16, "%d", (int)lround(kt * 1.852 / 10) * 10);
+        }
+    }
+
+    void OnFunctionCall(int id, const char*, POINT, RECT area) override {
+        if (id == FN_UNITS) {
+            CFlightPlan fp = FlightPlanSelectASEL();
+            if (!fp.IsValid()) return;
+            unitsFor = fp.GetCallsign();
+            Units u = units[unitsFor];
+            OpenPopupList(area, "Units", 2);
+            AddPopupListElement("ALT", "metres", FN_ALT_M, false, u.altFt ? POPUP_ELEMENT_UNCHECKED : POPUP_ELEMENT_CHECKED);
+            AddPopupListElement("ALT", "feet", FN_ALT_FT, false, u.altFt ? POPUP_ELEMENT_CHECKED : POPUP_ELEMENT_UNCHECKED);
+            AddPopupListElement("SPD", "km/h", FN_SPD_KMH, false, u.spdKt ? POPUP_ELEMENT_UNCHECKED : POPUP_ELEMENT_CHECKED);
+            AddPopupListElement("SPD", "knots", FN_SPD_KT, false, u.spdKt ? POPUP_ELEMENT_CHECKED : POPUP_ELEMENT_UNCHECKED);
+            return;
+        }
+        if (unitsFor.empty() || id < FN_ALT_M || id > FN_SPD_KT) return;
+        Units& u = units[unitsFor];
+        if (id == FN_ALT_M || id == FN_ALT_FT) u.altFt = id == FN_ALT_FT;
+        else u.spdKt = id == FN_SPD_KT;
+        if (!u.altFt && !u.spdKt) units.erase(unitsFor);
+    }
+
+    Plugin() : CPlugIn(COMPATIBILITY_CODE, NAME, "1.0", "CAN-sector", "CAN-sector") {
+        RegisterTagItemType("ALT (units per aircraft)", TI_ALT);
+        RegisterTagItemType("CFL (units per aircraft)", TI_CFL);
+        RegisterTagItemType("GS (units per aircraft)", TI_GS);
+        RegisterTagItemFunction("Units menu (ALT / SPD)", FN_UNITS);
         loadGround(g_dir + "ground.txt");
         loadSectors(g_dir + "sectors.txt");
         loadHandover(g_dir + "handover.txt");
         loadProcs(g_dir + "procs.txt");
         loadColours(g_dir + "colours.txt");
+        loadPoints(g_dir + "points.txt");
         char m[240];
         snprintf(m, sizeof m, "ground map: %u airports, live sectors: %u, handover points: %u, STARs: %u. "
                  "Commands: .jsec .jgnd .jhdo .jstar",
@@ -1369,6 +1522,7 @@ void __declspec(dllexport) EuroScopePlugInExit(void) {
     g_plugin = nullptr;
     g_ground.clear();
     g_sectors.clear();
+    g_points.clear();
     if (g_gdip) G::GdiplusShutdown(g_gdip);
     g_gdip = 0;
 }

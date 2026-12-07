@@ -1,0 +1,21 @@
+# CAN Discord - Discord Rich Presence for EuroScope on CAN (Cerulean Aviation Network)
+#
+# client_id: the Application ID of a Discord application (https://discord.com/developers/applications).
+# The application's name is the title Discord shows ("Playing <name>"), e.g. CAN or CeruleanAvi.
+client_id=
+
+# large picture (an https URL or an asset key uploaded to the Discord application); hover text is
+# "<network> · <callsign>"
+large_image=https://ceruleanavi.net/icon-512.png
+network=Cerulean Aviation Network
+
+# first line while controlling / while observing; the second line is callsign · frequency
+details=Controlling with CAN
+observing=Observing on CAN
+
+# number of aircraft you track, after the frequency (1 = on, 0 = off)
+show_tracked=1
+
+# button under the presence (empty label = no button)
+button_label=CeruleanAvi
+button_url=https://ceruleanavi.net/

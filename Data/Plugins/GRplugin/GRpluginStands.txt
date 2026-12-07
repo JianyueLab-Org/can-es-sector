@@ -1,4 +1,4 @@
-;Ground Radar plugin stands - generated from vatSys stand labels / ground.json
+;Ground Radar plugin stands - CAN-sector
 STAND:ZBAA:103:N040.04.52.200:E116.35.02.000:30
 STAND:ZBAA:104:N040.04.53.400:E116.35.02.400:30
 STAND:ZBAA:107:N040.04.53.800:E116.34.57.800:30

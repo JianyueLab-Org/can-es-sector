@@ -15,8 +15,8 @@ SIMULATION_MODE:1
 DISABLEPANNING:0
 DISABLEZOOMING:0
 DisplayRotation:0
-TAGFAMILY:jurinas-sector
+TAGFAMILY:CAN-sector
 PLUGIN:JurinasSector:JurinasFir:ZBPE
-PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 0201f49a 5ce70ccf c728a11a 02ae7be4 6ef9ebaa 9c1d70c4 4bca92cd 4bafc6be
+PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 0201f49a 5ce70ccf c728a11a 02ae7be4 6ef9ebaa 4bca92cd 4bafc6be
 PLUGIN:JurinasSector:JurinasGround:1
 WINDOWAREA:36.750805:112.949169:41.750805:119.405917

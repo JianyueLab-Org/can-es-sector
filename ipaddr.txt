@@ -1,2 +1,4 @@
-fsd.connect.vatsim.net AUTOMATIC
-sweatbox.vatsim.net SweatBox
+fsd.ceruleanavi.net CAN-Tokyo
+hz.cn.fsd.ceruleanavi.net CAN-Hangzhou
+bj.cn.fsd.ceruleanavi.net CAN-Beijing
+hk.cn.fsd.ceruleanavi.net CAN-HongKong
