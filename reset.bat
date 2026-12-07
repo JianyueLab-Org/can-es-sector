@@ -17,4 +17,15 @@ if exist tools\build_es.py (
     for /D %%d in (Z*) do del /Q "%%d\*.rwy" 2>nul
     echo Reset done.
 )
+REM EuroScope overwrites ipaddr.txt with the VATSIM server list every time it starts: write the CAN
+REM servers back and make the file read-only (git and zip downloads do not keep that attribute)
+attrib -R ipaddr.txt 2>nul
+(
+echo fsd.ceruleanavi.net CAN-Tokyo
+echo hz.cn.fsd.ceruleanavi.net CAN-Hangzhou
+echo bj.cn.fsd.ceruleanavi.net CAN-Beijing
+echo hk.cn.fsd.ceruleanavi.net CAN-HongKong
+) > ipaddr.txt
+attrib +R ipaddr.txt
+echo CAN servers written to ipaddr.txt (read-only).
 pause

@@ -4,7 +4,7 @@
 
 ## 使用
 
-1. 把整个目录放到路径里没有中文的位置。
+1. 把整个目录放到路径里没有中文的位置，先关掉 EuroScope，双击一次根目录的 `reset.bat`。EuroScope 每次启动都会把 `ipaddr.txt` 改写成 VATSIM 的服务器列表（只剩 AUTOMATIC、SweatBox），`reset.bat` 会写回 CAN 的服务器，并把这个文件设成只读，ES 就改不了了。下载或 git 拉取都不会保留只读属性，所以重新下载后要再运行一次。
 2. 双击情报区目录里的 `<FIR>.prf`（每个情报区只有这一个），插件会自动加载。
 3. ASR 按席位类型放在 `ACC`、`APP`、`TWR` 三个文件夹里，每个席位一个同名 ASR（`APP\ZBAA_APP.asr` 等），地面窗是 `TWR\<ICAO>_GND.asr`。`F1` + 数字是 9 个快捷键：主区调、主机场的 APP / TWR / 地面窗，然后是其他主扇区和机场 APP（主机场取席位最多的，如 ZBAA、ZGGG、ZSSS）；其余用 File → Open 打开。
 4. 连线：Connect，服务器下拉里只有 CAN 的四个 FSD 服务器（`ipaddr.txt`：CAN-Tokyo、CAN-Hangzhou、CAN-Beijing、CAN-HongKong，端口 6809，默认 CAN-Tokyo），不连 VATSIM。呼号下拉里是全部席位（`Data\Settings\Profile.txt`），选中后 INFO 行自动填好席位名称。
@@ -30,7 +30,9 @@
 - 各席默认打开的图层写在 ASR 的插件数据里（`JurinasFir`、`JurinasLayers`，图层用 8 位 ID 表示）。ES 的 Display settings 里不列出这些图层。
 - 雷达屏幕右上角的 **MAPS** 按钮（或 `.jmap`）打开图层菜单：ACC / TMA / ENR / AD / Airports → ICAO → 程序类别 → 图层，点一下开关，保存 ASR 后记住。ES 菜单显示不了中文，所以菜单里用英文名（例如 `ENR/Waypoints`、`Airports/ZBAA/TWR runway`）。
 - 区调（CTR）席位默认还打开各机场的跑道道面。所有席位的 ASR 都打开地面图（视野小于 80 NM 时显示）。
-- 边界线：区调边界、管制区外廓、高空扇区实线，进近 / 塔台边界和低空扇区虚线。
+- 默认图层（`tools/apply_defaults.py`）：所有雷达席位（区调、进近、塔台）都打开 VOR 和 VOR 识别码、机场符号、主要机场代码；NDB 放在图层菜单的 `ENR/NDB`、`ENR/NDB IDs`，需要时自己打开。
+- 五边延长线不再是默认图层：在 EuroScope 跑道对话框里勾选跑道（进场或离场都算）后，插件才给这条跑道画延长线，从跑道入口向外 10 NM，两侧对称刻度，每 1 NM 一个短刻度、每 5 NM 一个长刻度；取消勾选就消失。原来的 `APP centrelines` 图层还留在图层菜单里，需要时可手动打开。
+- 线型按 EuroScope 的习惯（`tools/apply_linestyle.py`），不照搬 vatSys：除管制区外廓（2 px）和区调席位边界（1.5 px）外一律 1 px 细线，主次靠亮度区分；边界全是实线，只有低空扇区分界用虚线；程序（SID / STAR / IAP）和 MVA 略透明，压在航迹下面；五边延长线从跑道入口画 10 NM，两侧对称刻度，每 1 NM 短刻度、每 5 NM 长刻度。
 - 实时扇区、进场程序和交接高度也画在背景位图里；插件每秒检查一次在线管制员和激活机场/跑道，变了才重画。文字每种只渲染一次，之后直接贴图。
 
 ## 默认窗口
@@ -85,8 +87,26 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 python -X utf8 tools/build_es.py            # 九个区全部
 python -X utf8 tools/build_es.py --fir ZBPE # 只生成一个区（共用文件也会重写）
 python -X utf8 tools/apply_theme.py         # 生成后再跑一次：套用灰色配色
+python -X utf8 tools/apply_linestyle.py     # 再跑一次：地图线型改成 ES 习惯
+python -X utf8 tools/apply_defaults.py      # 再跑一次：各席默认图层（VOR、机场），延长线改为按激活跑道显示
 tools\plugin\build.bat                      # 重编 JurinasSector.dll（需要 VS 2022 C++ 工具，先关 EuroScope）
 tools\discord\build.bat                     # 编译 CANDiscord.dll（同上）
 ```
 
 `tools/plugin/selftest.cpp` 检查插件的数据读取和接管规则（编译命令写在文件头）。
+
+## 用 X-Plane 导航数据更新
+
+`tools/NavUpdate`（C#，需要 .NET 10 SDK）从 X-Plane 12 的导航数据更新 sct / ese，不需要 vatSys 源数据：
+
+```powershell
+dotnet run --project tools/NavUpdate -c Release -- --out D:
+avtest   # 先输出到别处对比
+dotnet run --project tools/NavUpdate -c Release --                   # 覆盖本包九个区
+dotnet run --project tools/NavUpdate -c Release -- --sector "I:\VS Code Project\my-es-sector" --fir ZBPE
+```
+
+- 数据目录默认 `K:\SteamLibrary\steamapps\common\X-Plane 12\Custom Data`（Navigraph 更新后的数据），`--xp` 可改成别的目录，例如 `X-Plane 12\Resources\default data`。
+- 更新：`[VOR]` `[NDB]` `[FIXES]`（管制区外廓外扩 1° 内的航路点和导航台，加本区机场的终端区定位点）、`[HIGH AIRWAY]` `[LOW AIRWAY]`、`[AIRPORT]` 位置、`[RUNWAY]` 入口坐标、`[INFO]` 的 AIRAC，以及 ese 的 `[SIDSSTARS]`（来自 CIFP，进场是公共段 + 跑道过渡，离场是跑道过渡 + 公共段）。
+- 不动：边界、席位、空域、插件地图。原来列出、但 X-Plane 数据里没有的点（如旧程序的 DME 弧定位点）保留原行；已有跑道沿用原来的磁航向；没有 CIFP 的机场保留原来的程序行。
+- X-Plane 数据的周期比扇区里写的旧时不写入（例如 2611 不会覆盖 2612），确认要写加 `--force`。

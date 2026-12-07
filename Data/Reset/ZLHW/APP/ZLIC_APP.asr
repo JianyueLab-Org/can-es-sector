@@ -17,6 +17,6 @@ DISABLEZOOMING:0
 DisplayRotation:0
 TAGFAMILY:CAN-sector
 PLUGIN:JurinasSector:JurinasFir:ZLHW
-PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 ec550b38 dcd42dc1 4bca92cd 4bafc6be
+PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 dcd42dc1 4bca92cd 4bafc6be 555332fe e45780d4 6a94e4a8 c601ca64
 PLUGIN:JurinasSector:JurinasGround:1
 WINDOWAREA:35.746838:103.307225:40.746838:109.673805

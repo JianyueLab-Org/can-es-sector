@@ -63,6 +63,7 @@ PLUGIN = {
     "ButtonText": P["text"] + "FF", "ButtonPlate": P["black"] + "E6", "ButtonEdge": P["taxi"] + "FF",
     "Halo": "1C1C1CB4", "Hover": P["white"] + "FF",
     "ProcFix": P["g9"] + "FF", "ProcName": P["blue_dim"] + "FF", "Handover": P["sand"] + "FF",
+    "Centreline": P["l6"] + "FF",  # extended centrelines of the active runways
 }
 
 # ---- EuroScope Symbology.txt: item -> colour

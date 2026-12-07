@@ -712,6 +712,46 @@ public:
         return a;
     }
 
+    // runway ends ticked in EuroScope's runway dialog (for arrival or departure): the threshold and the
+    // other end, for the extended centrelines
+    struct RwyEnd { std::string name; CPosition thr, other; };
+    std::vector<RwyEnd> activeEnds() {
+        std::vector<RwyEnd> v;
+        CPlugIn* pl = GetPlugIn();
+        for (CSectorElement e = pl->SectorFileElementSelectFirst(SECTOR_ELEMENT_RUNWAY); e.IsValid();
+             e = pl->SectorFileElementSelectNext(e, SECTOR_ELEMENT_RUNWAY)) {
+            CPosition p0, p1;
+            if (!e.GetPosition(&p0, 0) || !e.GetPosition(&p1, 1)) continue;
+            for (int i = 0; i < 2; i++)
+                if (e.IsElementActive(false, i) || e.IsElementActive(true, i))
+                    v.push_back({ firstWord(e.GetAirportName()) + " " + firstWord(e.GetRunwayName(i)),
+                                  i ? p1 : p0, i ? p0 : p1 });
+        }
+        return v;
+    }
+
+    // extended centrelines of the active runway ends, as EuroScope draws them: 10 NM out from the
+    // threshold, ticks on both sides every NM and longer ones every 5 NM
+    void drawCentrelines(G::Graphics& g, const std::vector<RwyEnd>& ends) {
+        if (ends.empty()) return;
+        G::Pen pen(col("Centreline", G::Color(255, 112, 112, 112)), 1.0f);
+        for (auto& e : ends) {
+            double lat = e.thr.m_Latitude, lon = e.thr.m_Longitude;
+            double k = cos(lat * 3.14159265358979 / 180);
+            // flat NM plane around the threshold: x east, y north; (ux, uy) points away from the runway
+            double dx = (lon - e.other.m_Longitude) * 60 * k, dy = (lat - e.other.m_Latitude) * 60;
+            double n = sqrt(dx * dx + dy * dy);
+            if (n < 0.05 || k < 0.01) continue;
+            double ux = dx / n, uy = dy / n;
+            auto at = [&](double x, double y) { return px(lat + y / 60, lon + x / 60 / k); };
+            g.DrawLine(&pen, at(0, 0), at(ux * 10, uy * 10));
+            for (int i = 1; i <= 10; i++) {
+                double h = i % 5 ? 0.12 : 0.3, cx = ux * i, cy = uy * i;
+                g.DrawLine(&pen, at(cx - uy * h, cy + ux * h), at(cx + uy * h, cy - ux * h));
+            }
+        }
+    }
+
     // STARs of the runways active for arrival, with their fix names and, at the entry fix, the STAR names
     void drawStars(G::Graphics& g, Type& type, const Arrivals& act) {
         std::map<std::pair<long, long>, std::pair<LL, std::wstring>> fixes, entries;
@@ -960,6 +1000,7 @@ public:
         mark(2);
         if (sectors && nm > 8) drawSectors(g, type);
         mark(3);
+        drawCentrelines(g, activeEnds());
         if ((handover || stars) && nm > 8) {
             Arrivals act = arrivals();
             if (stars) drawStars(g, type, act);
@@ -982,6 +1023,8 @@ public:
             s += "|";
             for (auto& x : a.runways) s += x + ";";
         }
+        s += "|";
+        for (auto& e : activeEnds()) s += e.name + ";";
         return s;
     }
 
