@@ -1423,9 +1423,6 @@ public:
         auto add = [&](CController c, bool me) {
             if (!c.IsValid() || !c.IsController()) return;
             Holder h{ keyOf(c.GetCallsign()), c.GetCallsign(), (int)lround(c.GetPrimaryFrequency() * 1000), me };
-            // my own seat without a primary frequency yet (199.998, simulator): the sector of my callsign
-            if (me && !usableKhz(h.khz))
-                for (auto& s : g_sectors) if (s.key == h.key) { h.khz = s.khz; break; }
             if (!usableKhz(h.khz) || !seen.insert(h.key).second) return;
             hs.push_back(h);
         };
