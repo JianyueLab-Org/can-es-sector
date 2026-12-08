@@ -2,7 +2,7 @@
 #
 # client_id: the Application ID of a Discord application (https://discord.com/developers/applications).
 # The application's name is the title Discord shows ("Playing <name>"), e.g. CAN or CeruleanAvi.
-client_id=
+client_id=1579769630183002144
 
 # large picture (an https URL or an asset key uploaded to the Discord application); hover text is
 # "<network> · <callsign>"

@@ -9,7 +9,7 @@ High airways:name:10066329:3.5:0:0:8
 Fixes:symbol:7368816:1.0:0:0:7
 Fixes:name:10066329:3.5:0:0:1
 Sids:line:6068936:1.0:1:2:7
-Stars:line:13412479:1.0:1:0:7
+Stars:line:8233055:1.0:1:0:7
 ARTCC high boundary:line:8684676:3.0:1:0:7
 ARTCC boundary:line:10526880:3.0:2:0:7
 ARTCC low boundary:line:7895160:3.0:1:0:7
@@ -21,13 +21,13 @@ NDBs:symbol:10526880:1.0:0:1:0
 NDBs:name:11842740:3.5:0:1:12
 NDBs:frequency:11842740:3.5:0:1:0
 Runways:centerline:16250357:3.5:2:3:7
-Runways:extended centerline:7368816:3.5:0:1:7
+Runways:extended centerline:10526880:3.5:0:1:7
 Runways:name:16250357:3.5:0:0:7
-Datablock:non concerned:8355711:3.5:0:1:7
+Datablock:non concerned:13158600:3.5:0:1:7
 Datablock:notified:16634526:3.5:0:1:7
 Datablock:assumed:16250357:3.5:0:1:7
 Datablock:transfer to me initiated:7323645:3.5:0:1:7
-Datablock:redundant:10526880:3.5:0:1:7
+Datablock:redundant:11053224:3.5:0:1:7
 Datablock:information:9031162:3.5:0:0:7
 Datablock:even flight level:16777215:3.5:0:0:7
 Datablock:odd flight level:16777215:3.5:0:0:7
@@ -50,7 +50,7 @@ Datablock:arrival background:4207914:3.5:0:0:7
 Datablock:departure background:2766144:3.5:0:0:7
 Datablock:AC list background:2500134:3.5:0:0:7
 Datablock:AC list selected background:4868682:3.5:0:0:7
-Datablock:dimmed at conflict detection:5592405:3.5:0:0:7
+Datablock:dimmed at conflict detection:10000536:3.5:0:0:7
 Datablock:SCTA warning rectangle:3289855:3.5:0:0:7
 Datablock:SCTA CFL used warning rectangle:65535:3.5:0:0:7
 Datablock:SCTA warning leader:3289855:3.5:0:3:7

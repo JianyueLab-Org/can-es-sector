@@ -19,6 +19,8 @@ Settings	airlines	\..\Data\ICAO\ICAO_Airlines.txt
 Settings	airports	\..\Data\ICAO\ICAO_Airports.txt
 Settings	SettingsfilePROFILE	\..\Data\Settings\Profile.txt
 Settings	SettingsfileSCREEN	\..\Data\Settings\Layout.txt
+Settings	Settingsfile	\..\Data\Settings\General.txt
+Settings	SettingsfileVOICE	\..\Data\Settings\Voice\ZPKM.txt
 Settings	SettingsfileSIL	\..\Data\Settings\Lists.txt
 Settings	SettingsfileSEL	\..\Data\Settings\Lists.txt
 Settings	SettingsfileDEP	\..\Data\Settings\Lists.txt

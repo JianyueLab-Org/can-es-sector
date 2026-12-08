@@ -564,6 +564,51 @@ static std::vector<int> owners(const std::vector<Holder>& hs) {
 }
 
 #ifndef JS_TEST
+// ------------------------------------------------------------------ CAN server list
+// (zoom at the mouse: EuroScope's own m_ZoomCenterUnderMouse, Data/Settings/General.txt)
+static HHOOK g_cbtHook = nullptr;
+
+// The connect dialog's server list: EuroScope adds AUTOMATIC, localhost, loopback and the SweatBox
+// servers itself, before the ipaddr.txt ones. A list that holds CAN servers keeps only those.
+static bool isCanServer(const char* s) { return strncmp(s, "CAN-", 4) == 0; }
+static BOOL CALLBACK pruneCombo(HWND w, LPARAM) {
+    char cls[32] = { 0 };
+    GetClassNameA(w, cls, sizeof cls);
+    if (_stricmp(cls, "ComboBox") != 0) return TRUE;
+    int n = (int)SendMessageA(w, CB_GETCOUNT, 0, 0);
+    if (n <= 0 || n > 500) return TRUE;
+    std::vector<std::string> items(n);
+    bool can = false, builtin = false;
+    for (int i = 0; i < n; i++) {
+        int len = (int)SendMessageA(w, CB_GETLBTEXTLEN, i, 0);
+        if (len < 0 || len > 250) continue;
+        char b[256] = { 0 };
+        SendMessageA(w, CB_GETLBTEXT, i, (LPARAM)b);
+        items[i] = b;
+        can |= isCanServer(b);
+        builtin |= items[i] == "AUTOMATIC" || items[i] == "localhost" || items[i] == "loopback";
+    }
+    if (!can || !builtin) return TRUE;
+    char cur[256] = { 0 };
+    GetWindowTextA(w, cur, sizeof cur);
+    for (int i = n - 1; i >= 0; i--)
+        if (!isCanServer(items[i].c_str())) SendMessageA(w, CB_DELETESTRING, i, 0);
+    int sel = (int)SendMessageA(w, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)cur);
+    SendMessageA(w, CB_SETCURSEL, sel >= 0 ? sel : 0, 0);
+    return TRUE;
+}
+static void pruneServerLists(HWND dlg) {
+    char cls[32] = { 0 };
+    if (!dlg || !GetClassNameA(dlg, cls, sizeof cls) || strcmp(cls, "#32770") != 0) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(dlg, &pid);
+    if (pid == GetCurrentProcessId()) EnumChildWindows(dlg, pruneCombo, 0);
+}
+static LRESULT CALLBACK cbtHook(int code, WPARAM w, LPARAM l) {
+    if (code == HCBT_ACTIVATE) pruneServerLists((HWND)w);
+    return CallNextHookEx(g_cbtHook, code, w, l);
+}
+
 // ------------------------------------------------------------------ screen
 class Screen : public CRadarScreen {
 public:
@@ -1000,7 +1045,6 @@ public:
         mark(2);
         if (sectors && nm > 8) drawSectors(g, type);
         mark(3);
-        drawCentrelines(g, activeEnds());
         if ((handover || stars) && nm > 8) {
             Arrivals act = arrivals();
             if (stars) drawStars(g, type, act);
@@ -1379,6 +1423,9 @@ public:
         auto add = [&](CController c, bool me) {
             if (!c.IsValid() || !c.IsController()) return;
             Holder h{ keyOf(c.GetCallsign()), c.GetCallsign(), (int)lround(c.GetPrimaryFrequency() * 1000), me };
+            // my own seat without a primary frequency yet (199.998, simulator): the sector of my callsign
+            if (me && !usableKhz(h.khz))
+                for (auto& s : g_sectors) if (s.key == h.key) { h.khz = s.khz; break; }
             if (!usableKhz(h.khz) || !seen.insert(h.key).second) return;
             hs.push_back(h);
         };
@@ -1445,7 +1492,7 @@ public:
 // category (L/M/H) opens the Units menu, altitude and speed picked separately. Default metric, as
 // TopSky shows them here (vatSys LevelTools): altitude 4-digit tens of metres (0980), GS km/h.
 // Imperial: F321 / A045 (hundreds of feet, A below the transition altitude), GS N450 (knots).
-enum { TI_ALT = 1, TI_CFL = 2, TI_GS = 3, FN_UNITS = 1,
+enum { TI_ALT = 1, TI_CFL = 2, TI_GS = 3, TI_NPT = 4, TI_XFREQ = 5, FN_UNITS = 1, FN_XFREQ = 21,
        FN_ALT_M = 11, FN_ALT_FT = 12, FN_SPD_KMH = 13, FN_SPD_KT = 14 };
 struct Units { bool altFt = false, spdKt = false; };
 
@@ -1473,13 +1520,36 @@ static void fmtAlt(char* out, int ft, bool feet, int ta) {
 // ------------------------------------------------------------------ plugin
 class Plugin : public CPlugIn {
 public:
+    void OnTimer(int) override {
+        // the connect dialog may fill its server list after it opened
+        HWND a = GetActiveWindow();
+        if (a) pruneServerLists(a);
+    }
+
     std::map<std::string, Units> units;   // by callsign, this session only
     std::string unitsFor;                 // aircraft whose Units menu is open
 
-    void OnGetTagItem(CFlightPlan fp, CRadarTarget rt, int code, int, char s[16], int*, COLORREF*, double*) override {
+    // handed off: aircraft I tracked, now tracked by another controller; their frequency shows on the
+    // tag until clicked away
+    std::set<std::string> mine, dismissed;
+
+    void OnGetTagItem(CFlightPlan fp, CRadarTarget rt, int code, int, char s[16], int* colourCode, COLORREF* rgb, double*) override {
         s[0] = 0;
         const char* cs = fp.IsValid() ? fp.GetCallsign() : rt.IsValid() ? rt.GetCallsign() : nullptr;
         if (!cs) return;
+        if (code == TI_XFREQ) {
+            if (!fp.IsValid()) return;
+            if (fp.GetTrackingControllerIsMe()) { mine.insert(cs); dismissed.erase(cs); return; }
+            const char* who = fp.GetTrackingControllerCallsign();
+            if (!who || !*who || !mine.count(cs) || dismissed.count(cs)) return;
+            CController c = ControllerSelect(who);
+            double f = c.IsValid() ? c.GetPrimaryFrequency() : 0;
+            if (f < 100 || f > 199.99) return;
+            snprintf(s, 16, "%.3f", f);
+            *colourCode = TAG_COLOR_RGB_DEFINED;
+            *rgb = RGB(250, 205, 137);
+            return;
+        }
         Units u;
         auto it = units.find(cs);
         if (it != units.end()) u = it->second;
@@ -1497,10 +1567,21 @@ public:
             int kt = rt.GetGS();
             if (u.spdKt) snprintf(s, 16, "N%03d", kt);
             else snprintf(s, 16, "%d", (int)lround(kt * 1.852 / 10) * 10);
+        } else if (code == TI_NPT && fp.IsValid()) {
+            // next point of the route: the direct given, else the end of the leg the aircraft is on
+            CFlightPlanExtractedRoute er = fp.GetExtractedRoute();
+            int n = er.GetPointsNumber(), i = er.GetPointsAssignedIndex();
+            if (i < 0) { i = er.GetPointsCalculatedIndex(); if (i >= 0) i++; }
+            if (i >= 0 && i < n && er.GetPointName(i)) strncpy_s(s, 16, er.GetPointName(i), _TRUNCATE);
         }
     }
 
     void OnFunctionCall(int id, const char*, POINT, RECT area) override {
+        if (id == FN_XFREQ) {   // a click on the frequency of a handed-off aircraft takes it away
+            CFlightPlan fp = FlightPlanSelectASEL();
+            if (fp.IsValid()) { dismissed.insert(fp.GetCallsign()); mine.erase(fp.GetCallsign()); }
+            return;
+        }
         if (id == FN_UNITS) {
             CFlightPlan fp = FlightPlanSelectASEL();
             if (!fp.IsValid()) return;
@@ -1524,6 +1605,9 @@ public:
         RegisterTagItemType("ALT (units per aircraft)", TI_ALT);
         RegisterTagItemType("CFL (units per aircraft)", TI_CFL);
         RegisterTagItemType("GS (units per aircraft)", TI_GS);
+        RegisterTagItemType("NPT (next route point)", TI_NPT);
+        RegisterTagItemType("Frequency of the controller handed off to", TI_XFREQ);
+        RegisterTagItemFunction("Clear the handoff frequency", FN_XFREQ);
         RegisterTagItemFunction("Units menu (ALT / SPD)", FN_UNITS);
         loadGround(g_dir + "ground.txt");
         loadSectors(g_dir + "sectors.txt");
@@ -1531,6 +1615,7 @@ public:
         loadProcs(g_dir + "procs.txt");
         loadColours(g_dir + "colours.txt");
         loadPoints(g_dir + "points.txt");
+        g_cbtHook = SetWindowsHookExW(WH_CBT, cbtHook, nullptr, GetCurrentThreadId());
         char m[240];
         snprintf(m, sizeof m, "ground map: %u airports, live sectors: %u, handover points: %u, STARs: %u. "
                  "Commands: .jsec .jgnd .jhdo .jstar",
@@ -1559,6 +1644,9 @@ void __declspec(dllexport) EuroScopePlugInInit(CPlugIn** pp) {
 }
 
 void __declspec(dllexport) EuroScopePlugInExit(void) {
+    // the hooks and window procedures live in this DLL: undo them before it is unloaded
+    if (g_cbtHook) UnhookWindowsHookEx(g_cbtHook);
+    g_cbtHook = nullptr;
     delete g_plugin;
     g_type.reset();
     g_maps.clear();

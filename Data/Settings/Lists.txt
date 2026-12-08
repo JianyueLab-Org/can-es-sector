@@ -7,7 +7,7 @@ m_Resizable:1
 m_OrderingColumn:8
 m_HeaderOnly:0
 m_Column:ACID:9:1:9:6:0:1::TopSky plugin::0:0.0
-m_Column:COM:3:1:58:0:0:1:TopSky plugin:::0:0.0
+m_Column:COM:3:1:58:32:0:1:TopSky plugin:::0:0.0
 m_Column:ATYP:6:1:70:0:0:1:TopSky plugin:::0:0.0
 m_Column:ETN:7:1:10034:0:0:1:TopSky plugin:::0:0.0
 m_Column:COPN:7:1:126:0:0:1:TopSky plugin:::0:0.0
@@ -29,7 +29,7 @@ m_Resizable:1
 m_OrderingColumn:6
 m_HeaderOnly:0
 m_Column:ACID:9:1:9:6:0:1::TopSky plugin::0:0.0
-m_Column:COM:3:1:58:0:0:1:TopSky plugin:::0:0.0
+m_Column:COM:3:1:58:32:0:1:TopSky plugin:::0:0.0
 m_Column:ATYP:6:1:70:0:0:1:TopSky plugin:::0:0.0
 m_Column:FR:7:1:63:0:0:1::::0:0.0
 m_Column:ADEP:7:1:395:0:0:1:TopSky plugin:::0:0.0
@@ -41,7 +41,7 @@ m_Column:PAD:7:1:19:29:0:1::::0:0.0
 m_Column:ETA:7:1:10033:0:0:1:TopSky plugin:::0:0.0
 m_Column:RFL:7:1:120:59:0:1:TopSky plugin:TopSky plugin::0:0.0
 m_Column:ASSR:6:1:10041:31:62:1:TopSky plugin::TopSky plugin:0:0.0
-m_Column:NPT:7:1:233:0:0:1:TopSky plugin:::0:0.0
+m_Column:NPT:7:1:4:0:0:1:JurinasSector:::0:0.0
 m_Column:ETX:7:1:10035:0:0:1:TopSky plugin:::0:0.0
 m_Column:COPX:7:1:44:0:0:1:TopSky plugin:::0:0.0
 m_Column:XFL:7:1:10003:0:0:1:TopSky plugin:::0:0.0
@@ -56,7 +56,7 @@ m_Resizable:1
 m_OrderingColumn:4
 m_HeaderOnly:0
 m_Column:ACID:9:1:9:6:0:1::TopSky plugin::0:0.0
-m_Column:COM:3:1:58:0:0:1:TopSky plugin:::0:0.0
+m_Column:COM:3:1:58:32:0:1:TopSky plugin:::0:0.0
 m_Column:ATYP:6:1:70:7:0:1:TopSky plugin:::1:0.0
 m_Column:ADEP:7:1:10007:1001:0:1:TopSky plugin:TopSky plugin::1:0.0
 m_Column:ADES:7:1:10008:1001:39:1:TopSky plugin:TopSky plugin:TopSky plugin:1:0.0

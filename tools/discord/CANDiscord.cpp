@@ -95,26 +95,29 @@ struct Presence {
     bool on = false;            // false: clear the activity
     std::string callsign, freq;
     bool controller = false;
-    int tracked = 0;
+    int tracked = 0, inRange = 0;
     long long since = 0;        // unix seconds, connection start
     bool operator==(const Presence& o) const {
         return on == o.on && callsign == o.callsign && freq == o.freq && controller == o.controller
-            && tracked == o.tracked && since == o.since;
+            && tracked == o.tracked && inRange == o.inRange && since == o.since;
     }
     bool operator!=(const Presence& o) const { return !(*this == o); }
 };
 
 static std::string activityJson(const Config& c, const Presence& p) {
-    std::string state = p.callsign;
-    if (p.controller && !p.freq.empty()) state += " \xC2\xB7 " + p.freq;               // " · "
-    if (c.showTracked && p.controller && p.tracked > 0)
-        state += " \xC2\xB7 " + std::to_string(p.tracked) + " aircraft";
+    // line 1: the position (callsign · frequency); line 2: aircraft in radar range · tracked by me
+    const std::string dot = " \xC2\xB7 ";                                              // " · "
+    std::string details = p.callsign.empty() ? (p.controller ? c.details : c.observing) : p.callsign;
+    if (p.controller && !p.freq.empty()) details += dot + p.freq;
+    std::string state = std::to_string(p.inRange) + " in range";
+    if (c.showTracked && p.controller) state += dot + std::to_string(p.tracked) + " tracked";
+    if (!p.controller) state = c.observing + dot + state;
     std::string a = "{";
-    a += "\"details\":" + jstr(p.controller ? c.details : c.observing);
+    a += "\"details\":" + jstr(details);
     a += ",\"state\":" + jstr(state);
     a += ",\"timestamps\":{\"start\":" + std::to_string(p.since) + "}";
     a += ",\"assets\":{\"large_image\":" + jstr(c.largeImage)
-       + ",\"large_text\":" + jstr(c.network + " \xC2\xB7 " + p.callsign) + "}";
+       + ",\"large_text\":" + jstr(p.controller ? c.details + dot + c.network : c.network) + "}";
     if (!c.buttonLabel.empty() && !c.buttonUrl.empty())
         a += ",\"buttons\":[{\"label\":" + jstr(c.buttonLabel) + ",\"url\":" + jstr(c.buttonUrl) + "}]";
     a += "}";
@@ -257,8 +260,9 @@ public:
             p.controller = me.IsValid() && me.IsController() && me.GetFacility() > 0;
             double f = me.IsValid() ? me.GetPrimaryFrequency() : 0;
             if (f > 100 && f < 200 && f != 199.998) { char b[16]; snprintf(b, sizeof b, "%.3f", f); p.freq = b; }
-            if (++tick_ % 5 == 0 || tracked_ < 0) tracked_ = countTracked();
+            if (++tick_ % 5 == 0 || tracked_ < 0) { tracked_ = countTracked(); inRange_ = countInRange(); }
             p.tracked = tracked_;
+            p.inRange = inRange_;
             p.since = since_;
         } else {
             if (!online) since_ = 0;
@@ -281,7 +285,15 @@ private:
     std::unique_ptr<Worker> worker_;
     bool enabled_ = true;
     long long since_ = 0;
-    int tracked_ = -1, tick_ = 0;
+    int tracked_ = -1, inRange_ = 0, tick_ = 0;
+
+    // aircraft EuroScope shows: radar targets with a position report in the last minute
+    int countInRange() {
+        int n = 0;
+        for (CRadarTarget rt = RadarTargetSelectFirst(); rt.IsValid(); rt = RadarTargetSelectNext(rt))
+            if (rt.GetPosition().IsValid() && rt.GetPosition().GetReceivedTime() < 60) n++;
+        return n;
+    }
 
     int countTracked() {
         int n = 0;

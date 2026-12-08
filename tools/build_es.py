@@ -61,6 +61,7 @@ def ll_colon(p):
     return f"{dms(p[0], 'N', 'S', 3)}:{dms(p[1], 'E', 'W', 3)}"
 
 
+PROC_LL = re.compile(r"^-?\d{1,3}\.\d{4,}$")
 COORD = re.compile(r"^([+-])(\d+(?:\.\d+)?)([+-])(\d+(?:\.\d+)?)$")
 
 
@@ -197,6 +198,17 @@ class NavData:
         best = min(cands, key=lambda c: dist_km(ref, c))
         return best if dist_km(ref, best) <= maxkm else None
 
+    def conventional_stars(self):
+        """{(icao, name)} of the STARs NavData marks "; Conventional" (stars.txt T lines)."""
+        if not hasattr(self, "_conv"):
+            self._conv, icao = set(), ""
+            for line in open(self.root / "stars.txt", encoding="utf-8", errors="replace"):
+                if line.startswith("["):
+                    icao = line.strip()[1:-1]
+                elif line.startswith("T ") and "; Conventional" in line:
+                    self._conv.add((icao, line.split()[1]))
+        return self._conv
+
     def airway_segment(self, a, awy, b, ref):
         best = None
         for chain in self.airways.get(awy, []):
@@ -224,13 +236,13 @@ class NavData:
             if f[0] == "T" and len(f) >= 3:
                 out.setdefault(f[1], {"rwys": [], "legs": []})["rwys"] = f[3].split(",") if len(f) > 3 else []
             elif len(f) >= 6 and f[0] in out:
-                try:
-                    lat, lon = float(f[-3]), float(f[-2])
-                except ValueError:
-                    try:
-                        lat, lon = float(f[-2]), float(f[-1])
-                    except ValueError:
-                        continue
+                # the first two adjacent decimals (32.500000 118.533333); a line may or may not have fields
+                # after them, and the runway / altitude before them ("24") is a number too
+                ll_ = next(((float(f[i]), float(f[i + 1])) for i in range(2, len(f) - 1)
+                            if PROC_LL.match(f[i]) and PROC_LL.match(f[i + 1])), None)
+                if ll_ is None:
+                    continue
+                lat, lon = ll_
                 out[f[0]]["legs"].append((f[1], f[3], lat, lon))
         return out
 
@@ -724,6 +736,9 @@ class Builder:
             # vatSys sorts RNAV/CONV by the designator's shape, which misses e.g. ZSPD SASAN1 (RNAV
             # waypoints only); a "CONV" STAR without DME fixes (D202X) is taken as RNAV too
             rnav = kind == "STAR RNAV" or (kind == "STAR CONV" and not any(DME_FIX.fullmatch(t) for t in toks))
+            # vatSys also files conventional STARs under RNAV (ZSNJ HFE21A): NavData's "; Conventional" wins
+            if rnav and (icao, rest.split()[0] if rest.split() else rest) in self.nav.conventional_stars():
+                rnav = False
             if segs and rnav:
                 # RNAV STARs are drawn by the plugin for the active airports / arrival runways:
                 # "STAR RNAV · AVBO6J 18L 18R 19"; conventional ones stay manual ([STAR] layers)
@@ -1103,6 +1118,9 @@ class Builder:
         col.update({k: (0, 0, 0) for k in BACKGROUNDS})
         (self.out / "Data" / "Plugins" / "JurinasSector" / "colours.txt").unlink(missing_ok=True)  # plugin defaults
         write(self.out / "Data" / "Settings" / "Tag.txt", build_tags())
+        write(self.out / "Data" / "Settings" / "General.txt", (HERE / "templates" / "General.txt").read_text(encoding="utf-8"))
+        for fir in self.a.fir:
+            write(self.out / "Data" / "Settings" / "Voice" / f"{fir}.txt", voice_text(self.vs / fir / "Sectors.xml"))
         write(self.out / "Data" / "Settings" / "Symbology.txt", build_symbology(col))
         write(self.out / "Data" / "Plugins" / "TopSky" / "TopSkySettings.txt", topsky_settings(col))
         write(self.out / "Data" / "Plugins" / "GRplugin" / "GRpluginSettings.txt", GR_SETTINGS + gr_colours(col))
@@ -1143,7 +1161,7 @@ class Builder:
         # vATIS profiles of the vatSys sector (vATIS -> Profiles -> Import); vATIS runs beside any client
         vat = self.vs.parent / "vatis"
         if vat.is_dir():
-            dst = self.out / "vATIS"
+            dst = self.out / "ATIS"
             dst.mkdir(exist_ok=True)
             for f in vat.iterdir():
                 if f.is_file():
@@ -1327,11 +1345,12 @@ SETTINGS_FILES = {
     "aircraft": "ICAO\\ICAO_Aircraft.txt", "airlines": "ICAO\\ICAO_Airlines.txt",
     "airports": "ICAO\\ICAO_Airports.txt", "SettingsfilePROFILE": "Settings\\Profile.txt",
     "SettingsfileSCREEN": "Settings\\Layout.txt",
+    "Settingsfile": "Settings\\General.txt",  # general settings: zoom at the mouse, centrelines, vectors
     **{f"Settingsfile{k}": "Settings\\Lists.txt" for k in ("SIL", "SEL", "DEP", "ARR", "FP", "CONFLICT", "PILOTING",
                                                           "ORIGPLANE", "STUP", "TAXIOUT", "TAKEOFF", "ADCS", "TAXIIN")},
 }
 # list items/functions of plugins this package loads; columns of other plugins are dropped
-LIST_PLUGINS = {"", "TopSky plugin", "Ground Radar plugin"}
+LIST_PLUGINS = {"", "TopSky plugin", "Ground Radar plugin", "JurinasSector"}
 
 
 def lists_text(src):
@@ -1344,6 +1363,10 @@ def lists_text(src):
             block = l.strip()  # SIL, SEL, DEP ... END
         f = l.split(":")
         if f[0] == "m_Column" and len(f) >= 11:
+            if f[4] == "233" and f[8] == "TopSky plugin":  # NPT: JurinasSector's, from the extracted route
+                f[4], f[8] = "4", "JurinasSector"
+            if f[1] == "COM" and f[5] == "0":  # COM: EuroScope's voice / receive / text menu on a click
+                f[5], f[9] = "32", ""
             if f[8] not in LIST_PLUGINS:
                 continue  # the item itself comes from a missing plugin
             for fn, pl in ((5, 9), (6, 10)):
@@ -1371,6 +1394,7 @@ def prf_text(fir, asrs, twr=False, old=""):
             o += [f"Plugins\tPlugin{i}Display0\tStandard ES radar screen",
                   f"Plugins\tPlugin{i}Display1\tGround Radar display"]
     o += [f"Settings\t{k}\t{root}\\Data\\{v}" for k, v in SETTINGS_FILES.items()]
+    o.append(f"Settings\tSettingsfileVOICE\t{root}\\Data\\Settings\\Voice\\{fir}.txt")  # voice channels
     o.append(f"Settings\tipaddr\t{root}\\ipaddr.txt")  # CAN servers only
     for i, a in enumerate(asrs[:9], 1):
         o.append(f"ASRFastKeys\t{i}\t\\{a}")
@@ -1413,14 +1437,37 @@ def read_old(path):
     return path.read_bytes().decode(ENC, errors="replace").replace("\r\n", "\n") if path.exists() else ""
 
 
+# ---------------------------------------------------------------- voice
+def voice_text(sectors_xml):
+    """EuroScope voice channels (OTHER SET -> Voice communication setup) of one FIR: every vatSys sector
+    callsign with its frequency, from Sectors.xml."""
+    o, seen = ["VOICE"], set()
+    for el in ET.parse(sectors_xml).getroot().iter("Sector"):
+        cs, f = el.get("Callsign"), el.get("Frequency")
+        if not cs or not f or cs in seen:
+            continue
+        seen.add(cs)
+        o.append(f"AG:{cs}:{float(f):.3f}")
+    return "\n".join(o) + "\n"
+
+
 # ---------------------------------------------------------------- tags
 ROWS = {
     # vatSys Limited -> untagged, Normal -> tagged, Extended -> detailed (TopSky item codes)
-    "untagged": [[22], [15]],
-    "tagged": [[22, 118], [15, 67, 19, 114]],
-    "detailed": [[22, 71], [15, 67, 43, 40], [79, 69], [233]],
+    # as the vatSys Labels.xml lines: ACID / LEVEL GS; ACID WTC / LEVEL VI CFL FRULES GS / RFL OPDATA;
+    # Extended adds ADES ATYPE. (CALLSIGN 22, WTC 71/118, AFL 15, a 67, CFL 43/19, V 5, GS 40/114,
+    # RFL 120/125, OP_TEXT 193, ADES 79, ATYP 69; the second code of a pair: unselected track)
+    "untagged": [[22], [15, 114]],
+    "tagged": [[22, 118], [15, 67, 19, 5, 114], [125, 193]],
+    "detailed": [[22, 71], [15, 67, 43, 5, 40], [79, 69], [120, 193]],
 }
 ROW1_EXTRA = {"tagged": [261], "detailed": [261]}
+XFREQ = -5  # JurinasSector: frequency of the controller handed off to
+# TopSky AFL, CFL, GS -> the JurinasSector items showing them in the units picked per aircraft
+# (JurinasSector.dll built from the current source: build.bat or build_clang.bat)
+JS_UNITS = True
+JS_ITEMS = {15: (1, "JurinasSector"), 19: (2, "JurinasSector"), 43: (2, "JurinasSector"),
+            40: (3, "JurinasSector"), 114: (3, "JurinasSector")}
 
 
 def build_tags():
@@ -1436,6 +1483,8 @@ def build_tags():
                     funcs[code] = (f[5], f[6], f[10], f[11])
     for code in (19, 43):  # CFL: same click functions as TopSky's CFL/PEL item (open CFL menu)
         funcs.setdefault(code, funcs.get(51, ("0", "0", "", "")))
+    for code in (71, 118):  # WTC (L/M/H): left click = Units menu (JurinasSector), else TopSky Toggle Units
+        funcs[code] = ("1", "0", "JurinasSector", "") if JS_UNITS else ("3", "0", "TopSky plugin", "")
     types, cur = [], None
     for l in src[2:]:
         if l.startswith("TAGTYPE:"):
@@ -1445,8 +1494,12 @@ def build_tags():
             cur[1].append(l)
 
     def item(code, first, bold=False):
+        if code == XFREQ:  # JurinasSector item 5, left click = its function 21 (clear)
+            return f"TAGITEM:5::0:{0 if first else 1}:21:0:JurinasSector:0:1:JurinasSector::1"
         lf, rf, lp, rp = funcs.get(code, ("0", "0", "", ""))
-        return (f"TAGITEM:{code}::{1 if bold else 0}:{0 if first else 1}:{lf}:{rf}:TopSky plugin:"
+        # AFL, CFL, GS come from JurinasSector (units per aircraft) and keep TopSky's click functions
+        own, plugin = JS_ITEMS.get(code, (code, "TopSky plugin")) if JS_UNITS else (code, "TopSky plugin")
+        return (f"TAGITEM:{own}::{1 if bold else 0}:{0 if first else 1}:{lf}:{rf}:{plugin}:"
                 f"{widths.get(code, '0')}:1:{lp}:{rp}:1")
 
     out = ["TAGS", f"TAGFAMILY:{TAG_FAMILY}"]
@@ -1465,6 +1518,8 @@ def build_tags():
         for row in ROWS[level]:
             body.append(newline)
             body += [item(c, i == 0, bold=(c == 22)) for i, c in enumerate(row)]
+        # after a handoff: the receiving controller's frequency at the end of the last line, a click clears it
+        body.append(item(XFREQ, False))
         out += [head] + body + tail
     return "\n".join(out) + "\n"
 

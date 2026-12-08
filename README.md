@@ -49,9 +49,9 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 - 配色完全按 `style.json`。唯一例外：`style.json` 的跑道端标牌（`border_runway`）是白底白字，字改用 `style.json` 的 `black`。
 - 每个图层按视野宽度显示，机位号、引导线放大后才出现。文字用 Segoe UI Variable Text Semibold（Win11 自带，旧系统退到 Segoe UI Semibold），按字形轮廓绘制：滑行道名、跑道号等标牌是圆角底板加一圈细边，机位号这类无底板的文字带一圈柔和的暗色描边。
 
-## vATIS
+## ATIS
 
-`vATIS\` 下是各情报区的 vATIS 配置（每个情报区一份）。用法：vATIS → Profiles → Import，选对应情报区的 json。vATIS 独立连线，和 EuroScope 无关。
+`ATIS\` 下是各情报区的 vATIS 配置（每个情报区一份）。用法：vATIS → Profiles → Import，选对应情报区的 json。vATIS 独立连线，和 EuroScope 无关。
 
 ## 插件
 

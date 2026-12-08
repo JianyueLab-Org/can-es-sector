@@ -19,18 +19,23 @@ P = {
     "g5": "5A5A5A", "g6": "6A6A6A", "aerodrome": "737373", "taxi": "7F7F7F", "g9": "A0A0A0",
     "g10": "B4B4B4", "g11": "C8C8C8", "text": "EAEAEA", "white": "F5F5F7",
     "orange": "FDBF6F", "orange_dim": "C89A5C", "sand": "FACD89",
-    "blue": "9ED2FD", "blue_dim": "7FA8CC", "blue_dark": "6E8FA8", "blue_deep": "4F6578",
+    "blue": "9ED2FD", "blue_dim": "7FA8CC",
+    # STARs: mint green, clear of the blue sector boundaries (APP / TWR seats, all APP sectors)
+    "star": "7CCB9E", "star_dim": "5FA07D", "blue_dark": "6E8FA8", "blue_deep": "4F6578",
     "mva": "8A7050", "red": "FF4040", "warn": "FF9632",
     # radar background mid-dark grey (between style.json apron and ground); map lines above it, runway
     # surfaces = style.json runway, darker than the background
-    "bg": "3C3C3C", "rwy_map": "313131", "l4": "5C5C5C", "l5": "666666", "l6": "707070", "l66": "787878",
+    "bg": "3C3C3C",
+    # labels and tracks: light enough to read on bg (unconcerned ~8:1, handed off ~5:1, unknown ~4:1)
+    "lbl_un": "C8C8C8", "lbl_red": "A8A8A8", "lbl_unk": "989898", "trk": "BEBEBE", "pot": "A8C8E6", "rwy_map": "313131", "l4": "5C5C5C", "l5": "666666", "l6": "707070", "l66": "787878",
     "l7": "848484", "l8": "999999", "app_area": "6A88A6",
 }
 
 # ---- plugin map layers and STARs: old vatSys colour -> theme
 MAP = {
     "9A7FB8": P["orange_dim"],  # SIDs
-    "4D8AA8": P["blue_dim"],    # STARs (also procs.txt)
+    "4D8AA8": P["star"],        # STARs (also procs.txt)
+    "7FA8CC": P["star"],        # STARs of the earlier blue theme
     "56C2D6": P["blue"],        # ILS approaches
     "C9A861": P["orange"],      # VOR / NDB approaches
     "8F7352": P["mva"],         # MVA
@@ -62,7 +67,7 @@ PLUGIN = {
     "LabelText": P["text"] + "FF", "LabelPlate": P["panel"] + "D7",
     "ButtonText": P["text"] + "FF", "ButtonPlate": P["black"] + "E6", "ButtonEdge": P["taxi"] + "FF",
     "Halo": "1C1C1CB4", "Hover": P["white"] + "FF",
-    "ProcFix": P["g9"] + "FF", "ProcName": P["blue_dim"] + "FF", "Handover": P["sand"] + "FF",
+    "ProcFix": P["g9"] + "FF", "ProcName": P["star"] + "FF", "Handover": P["sand"] + "FF",
     "Centreline": P["l6"] + "FF",  # extended centrelines of the active runways
 }
 
@@ -72,19 +77,19 @@ SYM = {
     "Low airways:line": "l4", "Low airways:name": "l8",
     "High airways:line": "l5", "High airways:name": "l8",
     "Fixes:symbol": "l6", "Fixes:name": "l8",
-    "Sids:line": "orange_dim", "Stars:line": "blue_dim",
+    "Sids:line": "orange_dim", "Stars:line": "star_dim",
     "ARTCC high boundary:line": "l7", "ARTCC boundary:line": "g9", "ARTCC low boundary:line": "l66",
     "VORs:symbol": "g9", "VORs:name": "g10", "VORs:frequency": "g10",
     "NDBs:symbol": "g9", "NDBs:name": "g10", "NDBs:frequency": "g10",
-    "Runways:centerline": "white", "Runways:extended centerline": "l6", "Runways:name": "white",
-    "Datablock:non concerned": "taxi", "Datablock:notified": "blue", "Datablock:assumed": "white",
-    "Datablock:transfer to me initiated": "orange", "Datablock:redundant": "g9",
+    "Runways:centerline": "white", "Runways:extended centerline": "g9", "Runways:name": "white",
+    "Datablock:non concerned": "lbl_un", "Datablock:notified": "blue", "Datablock:assumed": "white",
+    "Datablock:transfer to me initiated": "orange", "Datablock:redundant": "lbl_red",
     "Datablock:information": "sand", "Datablock:arrivals": "blue", "Datablock:departures": "orange",
     "Datablock:user 6": "orange", "Datablock:emergency": "red",
     "Datablock:detailed background": "black", "Datablock:active item background": "apron",
     "Datablock:arrival background": "2A3540", "Datablock:departure background": "40352A",
     "Datablock:AC list background": "panel", "Datablock:AC list selected background": "g4",
-    "Datablock:dimmed at conflict detection": "ground",
+    "Datablock:dimmed at conflict detection": "lbl_unk",
     "Controller:normal": "text", "Controller:breaking": "orange", "Controller:timeout": "taxi",
     "Metar:normal": "text", "Metar:modified": "orange", "Metar:timeout": "taxi",
     "Other:distance line": "sand", "Other:distance values": "sand", "Other:freetext": "text",
@@ -102,8 +107,8 @@ TOPSKY = {
     "Color_Background": "bg", "Color_WM_Bg": "black", "Color_WM_Fg": "text", "Color_WM_Border": "ground",
     "Color_Foreground": "g11", "Color_Assumed": "white",
     "Color_Concerned": "blue", "Color_Informed": "blue", "Color_Coordination": "orange",
-    "Color_Redundant": "g9", "Color_Unconcerned": "taxi", "Color_Potential": "blue_dim",
-    "Color_Unknown": "ground", "Color_Track_Default": "taxi",
+    "Color_Redundant": "lbl_red", "Color_Unconcerned": "lbl_un", "Color_Potential": "pot",
+    "Color_Unknown": "lbl_unk", "Color_Track_Default": "trk",
     "Color_Field_Highlight": "sand", "Color_Information": "sand",
     "Color_Flight_Leg": "blue", "Color_Heading_Vector": "orange", "Color_QDM": "g9",
     "Color_Warning": "warn", "Color_Warning_FL": "warn", "Color_Urgency": "red", "Color_Urgency_FL": "red",
@@ -111,7 +116,7 @@ TOPSKY = {
 GR = {
     "Color_Departure": "orange", "Color_Arrival": "blue", "Color_Unknown": "g10",
     "Color_Warning": "warn", "Color_Caution": "sand",
-    "Color_RawVideo": "taxi", "Color_RawVideoHistory": "ground", "Color_Runway": "black",
+    "Color_RawVideo": "trk", "Color_RawVideoHistory": "lbl_unk", "Color_Runway": "black",
     "Color_Background": "bg", "Color_WBackground": "black", "Color_WForeground": "text", "Color_WTitleBar": "apron",
     "Color_SelectedLabelFill_Gnd": "apron",
 }
