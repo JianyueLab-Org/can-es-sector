@@ -32,7 +32,7 @@
 - 区调（CTR）席位默认还打开各机场的跑道道面。所有席位的 ASR 都打开地面图（视野小于 80 NM 时显示）。
 - 默认图层（`tools/apply_defaults.py`）：所有雷达席位（区调、进近、塔台）都打开 VOR 和 VOR 识别码、机场符号、主要机场代码；NDB 放在图层菜单的 `ENR/NDB`、`ENR/NDB IDs`，需要时自己打开。
 - 五边延长线不再是默认图层：在 EuroScope 跑道对话框里勾选跑道（进场或离场都算）后，插件才给这条跑道画延长线，从跑道入口向外 10 NM，两侧对称刻度，每 1 NM 一个短刻度、每 5 NM 一个长刻度；取消勾选就消失。原来的 `APP centrelines` 图层还留在图层菜单里，需要时可手动打开。
-- 线型按 EuroScope 的习惯（`tools/apply_linestyle.py`），不照搬 vatSys：除管制区外廓（2 px）和区调席位边界（1.5 px）外一律 1 px 细线，主次靠亮度区分；边界全是实线，只有低空扇区分界用虚线；程序（SID / STAR / IAP）和 MVA 略透明，压在航迹下面；五边延长线从跑道入口画 10 NM，两侧对称刻度，每 1 NM 短刻度、每 5 NM 长刻度。
+- 线型按 EuroScope 的习惯（`tools/apply_linestyle.py`）：除管制区外廓（2 px）和区调席位边界（1.5 px）外一律 1 px 细线，主次靠亮度区分；边界全是实线，只有低空扇区分界用虚线；程序（SID / STAR / IAP）和 MVA 略透明，压在航迹下面；五边延长线从跑道入口画 10 NM，两侧对称刻度，每 1 NM 短刻度、每 5 NM 长刻度。
 - 实时扇区、进场程序和交接高度也画在背景位图里；插件每秒检查一次在线管制员和激活机场/跑道，变了才重画。文字每种只渲染一次，之后直接贴图。
 
 ## 默认窗口
@@ -97,7 +97,7 @@ tools\discord\build.bat                     # 编译 CANDiscord.dll（同上）
 
 ## 用 X-Plane 导航数据更新
 
-`tools/NavUpdate`（C#，需要 .NET 10 SDK）从 X-Plane 12 的导航数据更新 sct / ese，不需要 vatSys 源数据：
+`tools/NavUpdate`（C#，需要 .NET 10 SDK）从 X-Plane 12 的导航数据更新 sct / ese：
 
 ```powershell
 dotnet run --project tools/NavUpdate -c Release -- --out D:
