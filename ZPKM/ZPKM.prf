@@ -11,6 +11,7 @@ Plugins	Plugin2Display1	Ground Radar display
 Plugins	Plugin3	\..\Data\Plugins\RDF\RDFPlugin.dll
 Plugins	Plugin3Display0	Standard ES radar screen
 Plugins	Plugin3Display1	Ground Radar display
+Plugins	Plugin4	\..\Data\Plugins\CANDiscord\CANDiscord.dll
 Settings	SettingsfileTAGS	\..\Data\Settings\Tag.txt
 Settings	SettingsfileSYMBOLOGY	\..\Data\Settings\Symbology.txt
 Settings	performance	\..\Data\Settings\AircraftPerformance.txt

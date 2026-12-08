@@ -1338,6 +1338,7 @@ def asr_text(fn, lines, center, rng, ground=None, elev="0"):
 PLUGINS = [("JurinasSector\\JurinasSector.dll", True),  # own: ground map + live sectors
            ("TopSky\\TopSky.dll", True), ("GRplugin\\GRplugin.dll", True)]
 TWR_PLUGINS = [("RDF\\RDFPlugin.dll", True)]  # transmitting-aircraft bearing line: tower/ground only
+END_PLUGINS = [("CANDiscord\\CANDiscord.dll", False)]  # Discord presence, every seat
 
 SETTINGS_FILES = {
     "SettingsfileTAGS": "Settings\\Tag.txt", "SettingsfileSYMBOLOGY": "Settings\\Symbology.txt",
@@ -1388,7 +1389,7 @@ def prf_text(fir, asrs, twr=False, old=""):
     # every prf is in the FIR folder; asrs are paths from there (ACC\ZBAA_CTR.asr)
     up, root = "", "\\.."
     o = [f"Settings\tsector\t{up}\\{fir}.sct"]
-    for i, (p, draws) in enumerate(PLUGINS + (TWR_PLUGINS if twr else [])):
+    for i, (p, draws) in enumerate(PLUGINS + (TWR_PLUGINS if twr else []) + END_PLUGINS):
         o.append(f"Plugins\tPlugin{i}\t{root}\\Data\\Plugins\\{p}")
         if draws:
             o += [f"Plugins\tPlugin{i}Display0\tStandard ES radar screen",
