@@ -2229,7 +2229,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -4525,7 +4525,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6821,7 +6821,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -9117,7 +9117,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -11413,7 +11413,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -13709,7 +13709,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -16005,7 +16005,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -18301,7 +18301,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -20597,7 +20597,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -22893,7 +22893,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -25189,7 +25189,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [

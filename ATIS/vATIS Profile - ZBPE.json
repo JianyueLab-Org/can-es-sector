@@ -2229,7 +2229,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -4525,7 +4525,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6821,7 +6821,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6895,7 +6895,7 @@
       "id": "33ac2140-a007-59f9-b29d-762f447c641d",
       "ordinal": 3,
       "identifier": "ZBHH",
-      "name": "Hohhot Baita International Airport",
+      "name": "Hohhot Shengle International Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -9117,7 +9117,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -9160,7 +9160,7 @@
         {
           "variableName": "ZBHH",
           "text": "ZBHH",
-          "voice": "Hohhot Baita International Airport"
+          "voice": "Hohhot Shengle International Airport"
         },
         {
           "variableName": "DEP",
@@ -11413,7 +11413,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -13709,7 +13709,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -13783,7 +13783,7 @@
       "id": "94798184-d220-577f-9da3-ec83cd6cde15",
       "ordinal": 6,
       "identifier": "ZBYC",
-      "name": "Yuncheng Zhangxiao Airport",
+      "name": "Yuncheng Yanhu Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -16005,7 +16005,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -16048,7 +16048,7 @@
         {
           "variableName": "ZBYC",
           "text": "ZBYC",
-          "voice": "Yuncheng Zhangxiao Airport"
+          "voice": "Yuncheng Yanhu Airport"
         },
         {
           "variableName": "DEP",
@@ -18301,7 +18301,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [

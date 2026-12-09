@@ -2229,7 +2229,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -4525,7 +4525,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6821,7 +6821,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -9117,7 +9117,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -11413,7 +11413,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -13709,7 +13709,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -16005,7 +16005,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -18301,7 +18301,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -20597,7 +20597,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -20671,7 +20671,7 @@
       "id": "5c206518-433b-563e-9580-ae6a144f775a",
       "ordinal": 9,
       "identifier": "ZGSZ",
-      "name": "Shenzhen Bao an International Airport",
+      "name": "Shenzhen Bao'an International Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -22893,7 +22893,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -22936,7 +22936,7 @@
         {
           "variableName": "ZGSZ",
           "text": "ZGSZ",
-          "voice": "Shenzhen Bao an International Airport"
+          "voice": "Shenzhen Bao'an International Airport"
         },
         {
           "variableName": "DEP",
@@ -25189,7 +25189,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [

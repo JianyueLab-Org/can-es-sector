@@ -7,7 +7,7 @@
       "id": "d5946516-c258-5d43-9d66-8fd209fb1f4e",
       "ordinal": 0,
       "identifier": "ZWSH",
-      "name": "Kashi Laining International Airport",
+      "name": "Kashgar Laining International Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -2229,7 +2229,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -2272,7 +2272,7 @@
         {
           "variableName": "ZWSH",
           "text": "ZWSH",
-          "voice": "Kashi Laining International Airport"
+          "voice": "Kashgar Laining International Airport"
         },
         {
           "variableName": "DEP",
@@ -2303,7 +2303,7 @@
       "id": "3f303c19-b55a-5070-ae91-87d44978c003",
       "ordinal": 1,
       "identifier": "ZWWW",
-      "name": "Urumqi Diwopu International Airport",
+      "name": "Urumqi Tianshan International Airport",
       "atisType": "Arrival",
       "codeRange": {
         "low": "A",
@@ -4525,7 +4525,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -4568,7 +4568,7 @@
         {
           "variableName": "ZWWW",
           "text": "ZWWW",
-          "voice": "Urumqi Diwopu International Airport"
+          "voice": "Urumqi Tianshan International Airport"
         },
         {
           "variableName": "DEP",
@@ -4599,7 +4599,7 @@
       "id": "44e0abe3-f7b8-5a0a-ad6a-b4bcbf60ed59",
       "ordinal": 2,
       "identifier": "ZWWW",
-      "name": "Urumqi Diwopu International Airport",
+      "name": "Urumqi Tianshan International Airport",
       "atisType": "Departure",
       "codeRange": {
         "low": "A",
@@ -6821,7 +6821,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6864,7 +6864,7 @@
         {
           "variableName": "ZWWW",
           "text": "ZWWW",
-          "voice": "Urumqi Diwopu International Airport"
+          "voice": "Urumqi Tianshan International Airport"
         },
         {
           "variableName": "DEP",

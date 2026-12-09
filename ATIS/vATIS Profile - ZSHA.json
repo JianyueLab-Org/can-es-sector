@@ -2229,7 +2229,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -4525,7 +4525,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6821,7 +6821,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -9117,7 +9117,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -11413,7 +11413,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -13709,7 +13709,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -16005,7 +16005,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -18301,7 +18301,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -20597,7 +20597,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -22893,7 +22893,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -25189,7 +25189,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -27485,7 +27485,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -29781,7 +29781,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -32077,7 +32077,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -34373,7 +34373,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -36669,7 +36669,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -36743,7 +36743,7 @@
       "id": "49f33a28-2f8b-5e30-bb82-a51538e88f8c",
       "ordinal": 16,
       "identifier": "ZSSH",
-      "name": "Huai an Lianshui International Airport",
+      "name": "Huai'an Lianshui International Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -38965,7 +38965,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -39008,7 +39008,7 @@
         {
           "variableName": "ZSSH",
           "text": "ZSSH",
-          "voice": "Huai an Lianshui International Airport"
+          "voice": "Huai'an Lianshui International Airport"
         },
         {
           "variableName": "DEP",
@@ -41261,7 +41261,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -41335,7 +41335,7 @@
       "id": "d3c03f6c-0e5e-55cc-8dbd-683f41ec2c92",
       "ordinal": 18,
       "identifier": "ZSWH",
-      "name": "Weihai Dashuipo International Airport",
+      "name": "Weihai Dashuibo International Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -43557,7 +43557,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -43600,7 +43600,7 @@
         {
           "variableName": "ZSWH",
           "text": "ZSWH",
-          "voice": "Weihai Dashuipo International Airport"
+          "voice": "Weihai Dashuibo International Airport"
         },
         {
           "variableName": "DEP",
@@ -45853,7 +45853,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -48149,7 +48149,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -50445,7 +50445,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -52741,7 +52741,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -55037,7 +55037,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -57333,7 +57333,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [

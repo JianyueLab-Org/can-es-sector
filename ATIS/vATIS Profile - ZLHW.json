@@ -2229,7 +2229,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -4525,7 +4525,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -6821,7 +6821,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -9117,7 +9117,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -9191,7 +9191,7 @@
       "id": "b54f582d-ce77-5025-b4d1-76e39a143cdd",
       "ordinal": 4,
       "identifier": "ZLXY",
-      "name": "Xi an Xianyang International Airport",
+      "name": "Xi'an Xianyang International Airport",
       "atisType": "Combined",
       "codeRange": {
         "low": "A",
@@ -11413,7 +11413,7 @@
       "atisVoice": {
         "useTextToSpeech": true,
         "useWavPack": false,
-        "voice": "Default",
+        "voice": "US Female",
         "speechRate": 180
       },
       "presets": [
@@ -11456,7 +11456,7 @@
         {
           "variableName": "ZLXY",
           "text": "ZLXY",
-          "voice": "Xi an Xianyang International Airport"
+          "voice": "Xi'an Xianyang International Airport"
         },
         {
           "variableName": "DEP",
