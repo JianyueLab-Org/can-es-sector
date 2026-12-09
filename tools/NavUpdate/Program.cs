@@ -46,6 +46,8 @@ if (!File.Exists(Path.Combine(xpDir, "earth_fix.dat")))
     Console.Error.WriteLine($"no X-Plane navigation data in {xpDir} (earth_fix.dat not found)");
     return 1;
 }
+// the package keeps its FIR folders in PRC\; a plain folder of <FIR>\<FIR>.sct works too
+if (Directory.Exists(Path.Combine(root, "PRC"))) root = Path.Combine(root, "PRC");
 var firs = Directory.GetDirectories(root)
     .Select(Path.GetFileName).OfType<string>()
     .Where(f => File.Exists(Path.Combine(root, f, f + ".sct")))

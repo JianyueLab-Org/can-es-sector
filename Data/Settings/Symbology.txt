@@ -1,105 +1,105 @@
 SYMBOLOGY
 SYMBOLSIZE
-Airports:symbol:15395562:1.0:0:0:7
-Airports:name:10526880:4.5:0:0:1
-Low airways:line:6052956:3.5:1:0:7
-Low airways:name:10066329:3.5:0:0:8
-High airways:line:6710886:3.5:1:0:7
-High airways:name:10066329:3.5:0:0:8
-Fixes:symbol:7368816:1.0:0:0:7
-Fixes:name:10066329:3.5:0:0:1
-Sids:line:6068936:1.0:1:2:7
-Stars:line:8233055:1.0:1:0:7
-ARTCC high boundary:line:8684676:3.0:1:0:7
-ARTCC boundary:line:10526880:3.0:2:0:7
-ARTCC low boundary:line:7895160:3.0:1:0:7
-Geo:line:16777215:3.0:0:1:7
-VORs:symbol:10526880:1.0:0:0:7
-VORs:name:11842740:3.5:0:0:12
-VORs:frequency:11842740:3.5:0:0:0
-NDBs:symbol:10526880:1.0:0:1:0
-NDBs:name:11842740:3.5:0:1:12
-NDBs:frequency:11842740:3.5:0:1:0
+Airports:symbol:15790320:1.0:0:0:7
+Airports:name:2829099:4.5:0:0:1
+Low airways:line:5855577:3.5:1:0:7
+Low airways:name:3815994:3.5:0:0:8
+High airways:line:5395026:3.5:1:0:7
+High airways:name:3815994:3.5:0:0:8
+Fixes:symbol:5526612:1.0:0:0:7
+Fixes:name:3815994:3.5:0:0:1
+Sids:line:9095669:1.0:1:2:7
+Stars:line:11458191:1.0:1:0:7
+ARTCC high boundary:line:12500670:3.0:1:0:7
+ARTCC boundary:line:10724259:3.0:2:0:7
+ARTCC low boundary:line:11579568:3.0:1:0:7
+Geo:line:5526612:3.0:0:1:7
+VORs:symbol:2829099:1.0:0:0:7
+VORs:name:2368548:3.5:0:0:12
+VORs:frequency:2368548:3.5:0:0:0
+NDBs:symbol:2829099:1.0:0:1:0
+NDBs:name:2368548:3.5:0:1:12
+NDBs:frequency:2368548:3.5:0:1:0
 Runways:centerline:16250357:3.5:2:3:7
-Runways:extended centerline:10526880:3.5:0:1:7
+Runways:extended centerline:2829099:3.5:0:1:7
 Runways:name:16250357:3.5:0:0:7
-Datablock:non concerned:13158600:3.5:0:1:7
-Datablock:notified:16634526:3.5:0:1:7
-Datablock:assumed:16250357:3.5:0:1:7
-Datablock:transfer to me initiated:7323645:3.5:0:1:7
-Datablock:redundant:11053224:3.5:0:1:7
-Datablock:information:9031162:3.5:0:0:7
-Datablock:even flight level:16777215:3.5:0:0:7
-Datablock:odd flight level:16777215:3.5:0:0:7
-Datablock:arrivals:16634526:3.5:0:0:7
-Datablock:departures:7323645:3.5:0:0:7
+Datablock:non concerned:1973790:3.5:0:1:7
+Datablock:notified:12320768:3.5:0:1:7
+Datablock:assumed:13172680:3.5:0:1:7
+Datablock:transfer to me initiated:6934015:3.5:0:1:7
+Datablock:redundant:3552822:3.5:0:1:7
+Datablock:information:11067647:3.5:0:0:7
+Datablock:even flight level:1973790:3.5:0:0:7
+Datablock:odd flight level:1973790:3.5:0:0:7
+Datablock:arrivals:16769983:3.5:0:0:7
+Datablock:departures:9097471:3.5:0:0:7
 Datablock:user 1:16777215:3.5:0:0:7
 Datablock:user 2:16777215:3.5:0:0:7
 Datablock:user 3:16777215:3.5:0:0:7
 Datablock:user 4:16777215:3.5:0:0:7
 Datablock:user 5:16777215:3.5:0:0:7
-Datablock:user 6:7323645:3.5:0:0:7
-Datablock:emergency:4210943:3.5:0:0:7
-Datablock:ongoing requested by me:128:3.5:0:0:7
-Datablock:ongoing requested by other:128:3.5:0:0:7
-Datablock:ongoing accepted:65535:3.5:0:0:7
-Datablock:ongoing refused:65535:3.5:0:0:7
+Datablock:user 6:9097471:3.5:0:0:7
+Datablock:emergency:110:3.5:0:0:7
+Datablock:ongoing requested by me:9097471:3.5:0:0:7
+Datablock:ongoing requested by other:16769983:3.5:0:0:7
+Datablock:ongoing accepted:12905382:3.5:0:0:7
+Datablock:ongoing refused:110:3.5:0:0:7
 Datablock:detailed background:3223857:3.5:0:0:7
 Datablock:active item background:3815994:3.5:0:0:7
 Datablock:arrival background:4207914:3.5:0:0:7
 Datablock:departure background:2766144:3.5:0:0:7
 Datablock:AC list background:2500134:3.5:0:0:7
 Datablock:AC list selected background:4868682:3.5:0:0:7
-Datablock:dimmed at conflict detection:10000536:3.5:0:0:7
-Datablock:SCTA warning rectangle:3289855:3.5:0:0:7
-Datablock:SCTA CFL used warning rectangle:65535:3.5:0:0:7
-Datablock:SCTA warning leader:3289855:3.5:0:3:7
-Datablock:SCTA CFL used warning leader:65535:3.5:0:3:7
-Controller:normal:15395562:3.5:0:0:7
-Controller:breaking:7323645:3.5:0:0:7
+Datablock:dimmed at conflict detection:4210752:3.5:0:0:7
+Datablock:SCTA warning rectangle:110:3.5:0:0:7
+Datablock:SCTA CFL used warning rectangle:4907775:3.5:0:0:7
+Datablock:SCTA warning leader:110:3.5:0:3:7
+Datablock:SCTA CFL used warning leader:4907775:3.5:0:3:7
+Controller:normal:15790320:3.5:0:0:7
+Controller:breaking:9097471:3.5:0:0:7
 Controller:timeout:8355711:3.5:0:0:7
-Metar:normal:15395562:3.5:0:0:7
-Metar:modified:7323645:3.5:0:0:7
+Metar:normal:15790320:3.5:0:0:7
+Metar:modified:9097471:3.5:0:0:7
 Metar:timeout:8355711:3.5:0:0:7
 Other:wait:16777215:3.5:0:0:7
-Other:distance line:9031162:3.5:0:0:7
-Other:distance values:9031162:3.5:0:0:7
-Other:distance annotation:65535:3.5:0:0:7
-Other:separation leader:16777215:3.5:0:1:7
-Other:separation leader2:16777215:3.5:0:1:7
+Other:distance line:11067647:3.5:0:0:7
+Other:distance values:11067647:3.5:0:0:7
+Other:distance annotation:11067647:3.5:0:0:7
+Other:separation leader:11067647:3.5:0:1:7
+Other:separation leader2:9097471:3.5:0:1:7
 Other:find:16777215:3.5:0:5:7
-Other:valid airway:7471103:3.5:0:2:7
-Other:bad direction airway:255:3.5:0:2:7
-Other:unconnected airway:255:3.5:0:2:7
-Other:direct no airway:7471103:3.5:0:2:7
-Other:free of conflict:65280:3.5:0:2:7
-Other:conflict warning:65535:3.5:0:2:7
-Other:conflict detected:255:3.5:0:2:7
-Other:route annotation:16777215:3.5:0:1:7
-Other:freetext:15395562:3.5:0:0:7
-Other:range rings:6052956:5.0:0:0:2
-Other:off antenna range rings:255:5.0:0:0:2
-Other:plane range rings:6710886:5.0:0:0:2
-Other:manual taxi line:16777215:5.0:0:3:2
-Other:manual taxi line ends at predefined point:65535:5.0:0:3:2
-Other:predefined taxi line:65280:5.0:0:3:2
-Other:terminal taxi line:255:5.0:0:3:2
+Other:valid airway:12905382:3.5:0:2:7
+Other:bad direction airway:110:3.5:0:2:7
+Other:unconnected airway:110:3.5:0:2:7
+Other:direct no airway:11067647:3.5:0:2:7
+Other:free of conflict:12905382:3.5:0:2:7
+Other:conflict warning:4907775:3.5:0:2:7
+Other:conflict detected:110:3.5:0:2:7
+Other:route annotation:15790320:3.5:0:1:7
+Other:freetext:15790320:3.5:0:0:7
+Other:range rings:5855577:5.0:0:0:2
+Other:off antenna range rings:110:5.0:0:0:2
+Other:plane range rings:5395026:5.0:0:0:2
+Other:manual taxi line:16250357:5.0:0:3:2
+Other:manual taxi line ends at predefined point:4907775:5.0:0:3:2
+Other:predefined taxi line:12905382:5.0:0:3:2
+Other:terminal taxi line:110:5.0:0:3:2
 Other:list title bar:16250357:0.0:0:0:7
 Other:list header:10526880:3.5:0:0:7
-Other:normal menu item:15395562:3.5:0:0:7
+Other:normal menu item:15790320:3.5:0:0:7
 Other:disabled menu item:7566195:3.5:0:0:7
 Transitions:transition grid:5592405:3.5:0:0:7
-Chat:text:15395562:3.5:0:0:7
+Chat:text:15790320:3.5:0:0:7
 Chat:background:2500134:3.5:0:0:7
 Chat:name normal:10526880:3.5:0:0:7
-Chat:name unread:7323645:3.5:0:0:7
-Ground Network:exit:16711680:3.5:0:3:7
-Ground Network:taxiway:65280:3.5:0:3:7
-Ground Network:terminal taxiway:255:3.5:0:3:7
-Sector:line:7895160:3.5:0:5:7
-Sector:msaw:32768:2.0:0:2:7
-Sector:active sector background:3947580:3.5:0:0:7
-Sector:inactive sector background:3947580:3.5:0:0:7
+Chat:name unread:9097471:3.5:0:0:7
+Ground Network:exit:16769983:3.5:0:3:7
+Ground Network:taxiway:12905382:3.5:0:3:7
+Ground Network:terminal taxiway:110:3.5:0:3:7
+Sector:line:11579568:3.5:0:5:7
+Sector:msaw:4907775:2.0:0:2:7
+Sector:active sector background:7566195:3.5:0:0:7
+Sector:inactive sector background:7566195:3.5:0:0:7
 SYMBOL:0
 SYMBOLITEM:ARC 0 0 3 0 360
 SYMBOLITEM:ARC 0 0 6 0 360

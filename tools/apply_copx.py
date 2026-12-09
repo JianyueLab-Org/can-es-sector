@@ -89,7 +89,7 @@ def main():
             apts[f[2]] = (float(f[3]), float(f[4]))
     total = 0
     for fir in FIRS:
-        ese = ROOT / fir / f"{fir}.ese"
+        ese = ROOT / "PRC" / fir / f"{fir}.ese"
         raw = ese.read_bytes().decode(ENC)
         nl = "\r\n" if "\r\n" in raw else "\n"
         body = [l for l in raw.split(nl) if not l.startswith(("COPX:", "FIR_COPX:"))]

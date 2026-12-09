@@ -40,6 +40,8 @@ struct Config {
     std::string observing = "Observing on CAN";
     std::string buttonLabel = "CeruleanAvi";
     std::string buttonUrl = "https://ceruleanavi.net/";
+    std::string button2Label = "Join us";
+    std::string button2Url = "https://ceruleanavi.net/";
     bool showTracked = true;
 };
 
@@ -67,6 +69,8 @@ static Config loadConfig(const std::string& path) {
     get("observing", c.observing);
     get("button_label", c.buttonLabel);
     get("button_url", c.buttonUrl);
+    get("button2_label", c.button2Label);
+    get("button2_url", c.button2Url);
     auto it = kv.find("show_tracked");
     if (it != kv.end()) c.showTracked = it->second != "0";
     return c;
@@ -118,8 +122,12 @@ static std::string activityJson(const Config& c, const Presence& p) {
     a += ",\"timestamps\":{\"start\":" + std::to_string(p.since) + "}";
     a += ",\"assets\":{\"large_image\":" + jstr(c.largeImage)
        + ",\"large_text\":" + jstr(p.controller ? c.details + dot + c.network : c.network) + "}";
-    if (!c.buttonLabel.empty() && !c.buttonUrl.empty())
-        a += ",\"buttons\":[{\"label\":" + jstr(c.buttonLabel) + ",\"url\":" + jstr(c.buttonUrl) + "}]";
+    // up to two buttons (Discord's limit); one with an empty label or URL is left out
+    std::string buttons;
+    for (auto& b : { std::make_pair(c.buttonLabel, c.buttonUrl), std::make_pair(c.button2Label, c.button2Url) })
+        if (!b.first.empty() && !b.second.empty())
+            buttons += std::string(buttons.empty() ? "" : ",") + "{\"label\":" + jstr(b.first) + ",\"url\":" + jstr(b.second) + "}";
+    if (!buttons.empty()) a += ",\"buttons\":[" + buttons + "]";
     a += "}";
     return a;
 }

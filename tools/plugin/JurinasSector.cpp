@@ -2,12 +2,15 @@
 //
 //  * Ground map: draws ground.txt (built by tools/build_es.py from ground.json/style.json and
 //    vatSys Ground.xml) with real alpha and anti-aliasing, below the targets.
-//  * Live sectors: colours each vatSys sector by the controller holding it, the way vatSys
+//  * Live sectors: finds who holds each vatSys sector, the way vatSys
 //    OnlineSectors does: a controller sits on the sector whose frequency they use; an unstaffed
 //    sector falls to whoever holds the sector listing it (ResponsibleSectors), up the chain.
+//    Only the own airspace is lit, like vatSys jurisdiction, minus what others hold inside it;
+//    no fills or labels for the other controllers.
 //
 //  * Set active for arrival in EuroScope's runway dialog: the airport's arrival handover altitudes
-//    (handover.txt, vatSys 交接高度 · ICAO) and the STARs of its active arrival runways (procs.txt).
+//    (handover.txt, vatSys 交接高度 · ICAO) and the STARs of its active arrival runways (procs.txt),
+//    each running on into the runway's approach from the fix it ends at (apps.txt, to the MAP).
 //
 //  * Map layers: every vatSys map (maps/<FIR>.txt: lines, fills, texts, fix/navaid symbols) is drawn
 //    here instead of by EuroScope, into its cached background bitmap. The ASR names the FIR and the
@@ -116,12 +119,16 @@ struct Proc {
     G::Color col;
     std::vector<std::vector<LL>> lines;
     std::vector<std::pair<LL, std::wstring>> labels;
+    std::vector<LL> ends;           // where the STAR ends (its last fix per runway): an approach joins there
 };
+// one approach transition and its final segment to the MAP (apps.txt, from NavData)
+struct App { std::string icao, rwy, name; int prio; std::vector<std::pair<std::string, LL>> fixes; };
 
 static std::vector<GAirport> g_ground;
 static std::vector<Sector> g_sectors;
 static std::vector<Handover> g_handover;
 static std::vector<Proc> g_procs;
+static std::vector<App> g_apps;
 static std::map<std::string, std::unique_ptr<FirMap>> g_maps;
 class Type;
 static std::unique_ptr<Type> g_type;  // released before GDI+ shuts down
@@ -262,7 +269,9 @@ private:
                     G::Pen edge(G::Color(72, fg.GetR(), fg.GetG(), fg.GetB()), 1.0f);
                     bg.DrawPath(&edge, rr.get());
                 }
-            } else {
+            } else if ((fg.GetValue() & 0xFFFFFF) != (halo_.GetValue() & 0xFFFFFF)) {
+                // no halo for text in the halo's own colour (navaid idents in the background grey,
+                // which show only over the lit own airspace): it would just smear the letters
                 bg.DrawPath(&halo, &path);
             }
             G::SolidBrush fb(fg);
@@ -478,6 +487,35 @@ static void loadProcs(const std::string& path) {
             if (!pts.empty()) g_procs.back().labels.push_back({ pts[0], widen(t[2]) });
         }
     }
+    // a STAR's ends: the last points of its lines that no line of it continues from
+    auto same = [](const LL& a, const LL& b) { return fabs(a.lat - b.lat) < 1e-4 && fabs(a.lon - b.lon) < 1e-4; };
+    for (auto& p : g_procs)
+        for (auto& l : p.lines) {
+            const LL& e = l.back();
+            bool cont = false, dup = false;
+            for (auto& m : p.lines) cont = cont || same(m.front(), e);
+            for (auto& x : p.ends) dup = dup || same(x, e);
+            if (!cont && !dup) p.ends.push_back(e);
+        }
+}
+
+// approaches: A icao rwy approach prio fix:lat,lon;...
+static void loadApps(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        auto t = split(l, '\t');
+        if (t.size() < 6 || t[0] != "A") continue;
+        App a{ t[1], t[2], t[3], atoi(t[4].c_str()), {} };
+        for (auto& w : split(t[5], ';')) {
+            size_t c = w.find(':');
+            if (c == std::string::npos) continue;
+            auto pt = parsePts(w.substr(c + 1));
+            if (!pt.empty()) a.fixes.push_back({ w.substr(0, c), pt[0] });
+        }
+        if (a.fixes.size() >= 2) g_apps.push_back(std::move(a));
+    }
 }
 
 // ALT-hover points: P kind ident lat lon chinese-name frequency  (kind V VOR, N NDB, F fix, A airport;
@@ -523,17 +561,9 @@ static G::Color col(const char* name, G::Color def) {
     auto it = g_col.find(name);
     return it == g_col.end() ? def : G::Color(it->second);
 }
-static G::Color ownColour() { return col("Own", G::Color(255, 79, 195, 179)); }
-static G::Color hue(int i) {
-    static const G::Color def[] = {
-        G::Color(255, 122, 146, 196), G::Color(255, 196, 156, 98), G::Color(255, 166, 124, 184),
-        G::Color(255, 120, 172, 118), G::Color(255, 198, 118, 118), G::Color(255, 104, 166, 190),
-        G::Color(255, 186, 176, 104), G::Color(255, 150, 136, 120),
-    };
-    char n[8];
-    snprintf(n, sizeof n, "Hue%d", i % 8);
-    return col(n, def[i % 8]);
-}
+// own airspace: a flat light infill over the background (OwnFill, alpha used as is), like vatSys
+// shows its jurisdiction
+static G::Color ownFill() { return col("OwnFill", G::Color(56, 255, 255, 255)); }
 
 static bool usableKhz(int k) { return k >= 118000 && k < 137000 && k != 199998; }
 
@@ -801,6 +831,7 @@ public:
     void drawStars(G::Graphics& g, Type& type, const Arrivals& act) {
         std::map<std::pair<long, long>, std::pair<LL, std::wstring>> fixes, entries;
         auto cell = [](const LL& p) { return std::make_pair(lround(p.lat * 1e4), lround(p.lon * 1e4)); };
+        std::set<std::pair<const App*, size_t>> joined;
         for (auto& p : g_procs) {
             // every RNAV STAR of an active airport; only those of its arrival runways when some are ticked
             bool on = act.airports.count(p.icao) > 0;
@@ -818,10 +849,51 @@ public:
                 g.DrawLines(&pen, buf.data(), (INT)buf.size());
             }
             for (auto& lb : p.labels) fixes.emplace(cell(lb.first), lb);
+            // runways ticked for arrival: the STAR runs on into that runway's approach from the fix it
+            // ends at (the IAF, or wherever it meets the approach), ILS before LOC, RNP, VOR, NDB
+            if (act.withRunways.count(p.icao))
+                for (auto& r : act.runways) {
+                    if (r.compare(0, p.icao.size() + 1, p.icao + " ") != 0) continue;
+                    std::string rwy = r.substr(p.icao.size() + 1);
+                    if (!p.rwys.empty() && std::find(p.rwys.begin(), p.rwys.end(), rwy) == p.rwys.end()) continue;
+                    for (auto& e : p.ends) {
+                        const App* best = nullptr;
+                        size_t from = 0;
+                        for (auto& a : g_apps) {
+                            if (a.icao != p.icao || a.rwy != rwy) continue;
+                            for (size_t k = 0; k + 1 < a.fixes.size(); k++)
+                                if (cell(a.fixes[k].second) == cell(e)) {
+                                    // the higher priority type, then the longer remaining path
+                                    if (!best || a.prio < best->prio ||
+                                        (a.prio == best->prio && a.fixes.size() - k > best->fixes.size() - from))
+                                        best = &a, from = k;
+                                    break;
+                                }
+                        }
+                        if (best) joined.insert({ best, from });
+                    }
+                }
             if (!p.lines.empty()) {
                 auto& e = entries[cell(p.lines[0][0])];
                 e.first = p.lines[0][0];
                 e.second += (e.second.empty() ? L"" : L" ") + widen(p.name);
+            }
+        }
+        {
+            G::Color c = col("ProcApp", G::Color(255, 158, 210, 253));
+            G::Pen pen(G::Color(215, c.GetR(), c.GetG(), c.GetB()), 1.3f);
+            pen.SetLineJoin(G::LineJoinRound);
+            std::vector<G::PointF> buf;
+            for (auto& j : joined) {
+                buf.clear();
+                for (size_t k = j.second; k < j.first->fixes.size(); k++) {
+                    const auto& f = j.first->fixes[k];
+                    buf.push_back(px(f.second.lat, f.second.lon));
+                    // fix names along the way; the runway threshold is not named
+                    if (k > j.second && f.first.compare(0, 2, "RW") != 0)
+                        fixes.emplace(cell(f.second), std::make_pair(f.second, widen(f.first)));
+                }
+                g.DrawLines(&pen, buf.data(), (INT)buf.size());
             }
         }
         const G::Color FIX = col("ProcFix", G::Color(255, 196, 204, 212)), NAME = col("ProcName", G::Color(255, 150, 200, 170));
@@ -973,7 +1045,7 @@ public:
             auto d = [&](int a, int b) { return (t[b].QuadPart - t[a].QuadPart) * 1000.0 / f0.QuadPart; };
             FILE* lf = fopen((g_dir + "perf.log").c_str(), "a");
             if (lf) {
-                fprintf(lf, "%lu %dx%d nm %.1f sig %.1f ground %.1f map %.1f sectors %.1f arr %.1f total %.1f ms%s\n",
+                fprintf(lf, "%lu %dx%d nm %.1f sig %.1f ground %.1f sectors %.1f map %.1f arr %.1f total %.1f ms%s\n",
                         GetTickCount(), (int)(r.right - r.left), (int)(r.bottom - r.top), nm, d(0, 1), d(1, 2), d(2, 3),
                         d(3, 4), d(4, 5), d(0, 5), tileNote.c_str());
                 fclose(lf);
@@ -1013,9 +1085,12 @@ public:
         LARGE_INTEGER f0, t0, t1;
         QueryPerformanceFrequency(&f0);
         QueryPerformanceCounter(&t0);
+        // EuroScope leaves the uncovered strips black: the background grey goes in first
+        G::SolidBrush bg(col("Background", G::Color(255, 115, 115, 115)));
         for (auto& c : strips) {
             if (c.Width <= 0 || c.Height <= 0) continue;
             g.SetClip(c);
+            g.FillRectangle(&bg, c);
             drawBackground(g, *g_type, nm, ld, ru, r, false);
         }
         QueryPerformanceCounter(&t1);
@@ -1041,9 +1116,11 @@ public:
         auto mark = [&](int i) { if (t) QueryPerformanceCounter(&t[i]); };
         if (ground && nm < 80) drawGround(g, type, nm, ld, ru, full);
         mark(1);
-        drawMap(g, type, nm, ld, ru);
-        mark(2);
+        // the own-airspace infill goes under the map, so sector lines and fixes stay crisp on it
         if (sectors && nm > 8) drawSectors(g, type);
+        mark(2);
+        drawMap(g, type, nm, ld, ru);
+        drawCentrelines(g, activeEnds());
         mark(3);
         if ((handover || stars) && nm > 8) {
             Arrivals act = arrivals();
@@ -1408,9 +1485,14 @@ public:
                 if (lat > a->lat0 - 0.02 && lat < a->lat1 + 0.02 && lon > a->lon0 - 0.02 && lon < a->lon1 + 0.02) return true;
             return false;
         };
+        // the FIR boundary last: sector lines run along the same edge, and a thin line drawn over it
+        // half-covers it (light over dark, it averaged out to the background grey and vanished)
+        auto isFir = [](const Layer& y) { return y.menu == "ACC/FIR boundary"; };
         for (char pass : { 'F', 'L', 'S', 'T' })
-            for (auto& y : m->layers)
-                if (on.count(y.id)) drawItems(g, type, m->s, y.i0, y.i1, pass, P, vb, nm, 1.0f, hide);
+            for (int last = 0; last < 2; last++)
+                for (auto& y : m->layers)
+                    if (on.count(y.id) && isFir(y) == (last == 1))
+                        drawItems(g, type, m->s, y.i0, y.i1, pass, P, vb, nm, 1.0f, hide);
     }
 
     // ---- live sectors
@@ -1433,54 +1515,60 @@ public:
         return hs;
     }
 
-    void drawSectors(G::Graphics& g, Type& type) {
+    void drawSectors(G::Graphics& g, Type&) {
+        // vatSys jurisdiction: only my own airspace is lit, with a flat light infill - no outline,
+        // no callsign or frequency, nothing for the other controllers. A sector someone else holds is
+        // not lit even where it lies inside my airspace:
+        //  * a sector that would fall to me if they logged off (a split of mine they opened), on any
+        //    level - it is theirs now;
+        //  * an approach or tower sector inside my area sector (area < approach < tower); an area
+        //    sector above my approach does not take my approach away.
         std::vector<Holder> hs = holders();
-        if (hs.empty()) return;
+        if (hs.empty() || !hs[0].me) return;
         auto own = owners(hs);
-
+        // sectors taken from me: held by someone else, with a sector of mine up their chain
+        std::vector<char> taken(g_sectors.size(), 0);
+        for (int i = 0; i < (int)g_sectors.size(); i++) {
+            if (own[i] <= 0) continue;
+            int cur = g_sectors[i].parent, guard = 0;
+            while (cur >= 0 && guard++ < 32 && !taken[i]) {
+                if (own[cur] == 0) taken[i] = 1;
+                cur = g_sectors[cur].parent;
+            }
+        }
         G::RectF view;
         g.GetVisibleClipBounds(&view);
         view.Inflate(8, 8);
-        auto colour = [&](int h) { return hs[h].me ? ownColour() : hue(h - (hs[0].me ? 1 : 0)); };
-        struct Lab { double area; G::PointF at; };
-        std::map<int, Lab> labels;
-        for (int layer = 0; layer < 3; layer++) {
-            for (int i = 0; i < (int)g_sectors.size(); i++) {
-                const Sector& s = g_sectors[i];
-                int h = own[i];
-                if (h < 0 || s.layer != layer) continue;
-                G::Color c = colour(h);
-                G::SolidBrush fill(G::Color(hs[h].me ? 60 : 38, c.GetR(), c.GetG(), c.GetB()));
-                G::Pen pen(G::Color(hs[h].me ? 230 : 170, c.GetR(), c.GetG(), c.GetB()), hs[h].me ? 2.0f : 1.4f);
-                for (auto& poly : s.polys) {
-                    std::vector<G::PointF> pts;
-                    for (auto& p : poly) pts.push_back(px(p.lat, p.lon));
-                    clipPolygon(pts, view);   // label goes in the visible part, and big areas stay cheap
-                    if (pts.size() < 3) continue;
-                    g.FillPolygon(&fill, pts.data(), (INT)pts.size());
-                    g.DrawPolygon(&pen, pts.data(), (INT)pts.size());
-                    // each holder is labelled once, in its largest piece of airspace
-                    double a = 0, cx = 0, cy = 0;
-                    for (size_t k = 0; k < pts.size(); k++) {
-                        auto& p = pts[k];
-                        auto& q = pts[(k + 1) % pts.size()];
-                        double cr = (double)p.X * q.Y - (double)q.X * p.Y;
-                        a += cr; cx += (p.X + q.X) * cr; cy += (p.Y + q.Y) * cr;
-                    }
-                    if (fabs(a) < 1) continue;
-                    G::PointF at((float)(cx / (3 * a)), (float)(cy / (3 * a)));
-                    auto it = labels.find(h);
-                    if (it == labels.end() || fabs(a) > it->second.area) labels[h] = { fabs(a), at };
-                }
+        auto addPolys = [&](G::GraphicsPath& path, int i) {
+            bool any = false;
+            for (auto& poly : g_sectors[i].polys) {
+                std::vector<G::PointF> pts;
+                for (auto& q : poly) pts.push_back(px(q.lat, q.lon));
+                clipPolygon(pts, view);   // big areas stay cheap
+                if (pts.size() < 3) continue;
+                path.StartFigure();
+                path.AddPolygon(pts.data(), (INT)pts.size());
+                any = true;
             }
+            return any;
+        };
+        std::unique_ptr<G::Region> lit;
+        for (int layer = 0; layer < 3; layer++) {
+            G::GraphicsPath mine(G::FillModeWinding), cut(G::FillModeWinding);
+            bool any = false, cuts = false;
+            for (int i = 0; i < (int)g_sectors.size(); i++) {
+                if (own[i] == 0 && g_sectors[i].layer == layer) any = addPolys(mine, i) || any;
+                else if (own[i] > 0 && (taken[i] || g_sectors[i].layer > layer)) cuts = addPolys(cut, i) || cuts;
+            }
+            if (!any) continue;
+            G::Region r(&mine);
+            if (cuts) r.Exclude(&cut);
+            if (!lit) lit.reset(r.Clone());
+            else lit->Union(&r);
         }
-        for (auto& l : labels) {
-            const Holder& h = hs[l.first];
-            char f[16];
-            snprintf(f, sizeof f, "%.3f", h.khz / 1000.0);
-            std::wstring t = widen(h.callsign) + L"\n" + widen(f);
-            type.draw(g, t, l.second.at, 13, h.me ? ownColour() : col("LabelText", G::Color(255, 230, 232, 234)), col("LabelPlate", G::Color(205, 17, 19, 21)));
-        }
+        if (!lit) return;
+        G::SolidBrush fill(ownFill());
+        g.FillRegion(&fill, lit.get());
     }
 };
 
@@ -1608,6 +1696,7 @@ public:
         RegisterTagItemFunction("Units menu (ALT / SPD)", FN_UNITS);
         loadGround(g_dir + "ground.txt");
         loadSectors(g_dir + "sectors.txt");
+        loadApps(g_dir + "apps.txt");
         loadHandover(g_dir + "handover.txt");
         loadProcs(g_dir + "procs.txt");
         loadColours(g_dir + "colours.txt");

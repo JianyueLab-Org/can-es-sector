@@ -7,7 +7,7 @@ tools/unresolved.txt
 .sentry-native/
 perf.on
 phase.on
-Z???/SectorFileProviderDescriptor.txt
-Z???/euroscope_sector_providers.txt
-Z???/**/version.txt
-Z???/version.txt
+PRC/Z???/SectorFileProviderDescriptor.txt
+PRC/Z???/euroscope_sector_providers.txt
+PRC/Z???/**/version.txt
+PRC/Z???/version.txt

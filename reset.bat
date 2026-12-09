@@ -14,7 +14,7 @@ if exist tools\build_es.py (
 ) else (
     REM the release has no tools\: copy back the clean prfs and ASRs kept in Data\Reset
     xcopy /E /Y /Q "Data\Reset\*" ".\" >nul
-    for /D %%d in (Z*) do del /Q "%%d\*.rwy" 2>nul
+    for /D %%d in (PRC\Z*) do del /Q "%%d\*.rwy" 2>nul
     echo Reset done.
 )
 REM EuroScope overwrites ipaddr.txt with the VATSIM server list every time it starts: write the CAN

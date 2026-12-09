@@ -1,0 +1,51 @@
+Settings	sector	\ZHWH.sct
+Plugins	Plugin0	\..\..\Data\Plugins\JurinasSector\JurinasSector.dll
+Plugins	Plugin0Display0	Standard ES radar screen
+Plugins	Plugin0Display1	Ground Radar display
+Plugins	Plugin1	\..\..\Data\Plugins\TopSky\TopSky.dll
+Plugins	Plugin1Display0	Standard ES radar screen
+Plugins	Plugin1Display1	Ground Radar display
+Plugins	Plugin2	\..\..\Data\Plugins\GRplugin\GRplugin.dll
+Plugins	Plugin2Display0	Standard ES radar screen
+Plugins	Plugin2Display1	Ground Radar display
+Plugins	Plugin3	\..\..\Data\Plugins\RDF\RDFPlugin.dll
+Plugins	Plugin3Display0	Standard ES radar screen
+Plugins	Plugin3Display1	Ground Radar display
+Plugins	Plugin4	\..\..\Data\Plugins\CANDiscord\CANDiscord.dll
+Settings	SettingsfileTAGS	\..\..\Data\Settings\Tag.txt
+Settings	SettingsfileSYMBOLOGY	\..\..\Data\Settings\Symbology.txt
+Settings	performance	\..\..\Data\Settings\AircraftPerformance.txt
+Settings	aircraft	\..\..\Data\ICAO\ICAO_Aircraft.txt
+Settings	airlines	\..\..\Data\ICAO\ICAO_Airlines.txt
+Settings	airports	\..\..\Data\ICAO\ICAO_Airports.txt
+Settings	SettingsfilePROFILE	\..\..\Data\Settings\Profile.txt
+Settings	SettingsfileSCREEN	\..\..\Data\Settings\Layout.txt
+Settings	Settingsfile	\..\..\Data\Settings\General.txt
+Settings	SettingsfileVOICE	\..\..\Data\Settings\Voice\ZHWH.txt
+Settings	SettingsfileSIL	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileSEL	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileDEP	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileARR	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileFP	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileCONFLICT	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfilePILOTING	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileORIGPLANE	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileSTUP	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileTAXIOUT	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileTAKEOFF	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileADCS	\..\..\Data\Settings\Lists.txt
+Settings	SettingsfileTAXIIN	\..\..\Data\Settings\Lists.txt
+Settings	ipaddr	\..\..\ipaddr.txt
+ASRFastKeys	1	\ACC\ZHHH_CTR.asr
+ASRFastKeys	2	\APP\ZHHH_APP.asr
+ASRFastKeys	3	\TWR\ZHHH_TWR.asr
+ASRFastKeys	4	\TWR\ZHHH_GND.asr
+ASRFastKeys	5	\ACC\ZHHH_W_CTR.asr
+ASRFastKeys	6	\ACC\ZHCC_CTR.asr
+ASRFastKeys	7	\ACC\ZHCC_W_CTR.asr
+ASRFastKeys	8	\APP\ZHCC_APP.asr
+RecentFiles	Recent1	\ACC\ZHHH_CTR.asr
+LastSession	callsign	ZHHH_CTR
+LastSession	facility	6
+LastSession	tovatsim	0
+LastSession	server	CAN-Tokyo

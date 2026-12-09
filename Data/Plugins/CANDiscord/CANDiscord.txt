@@ -16,6 +16,8 @@ observing=Observing on CAN
 # number of aircraft you track, after the frequency (1 = on, 0 = off)
 show_tracked=1
 
-# button under the presence (empty label = no button)
+# buttons under the presence, at most two (empty label = no button)
 button_label=CeruleanAvi
 button_url=https://ceruleanavi.net/
+button2_label=Join us
+button2_url=https://ceruleanavi.net/

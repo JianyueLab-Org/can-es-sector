@@ -1,11 +1,11 @@
 # CAN-sector
 
-[CeruleanAvi](https://ceruleanavi.net/) 的 EuroScope 扇区包，AIRAC 2612。九个情报区各一个目录：ZBPE ZGZU ZHWH ZJSA ZLHW ZPKM ZSHA ZWUQ ZYSH。
+[CeruleanAvi](https://ceruleanavi.net/) 的 EuroScope 扇区包，AIRAC 2612。九个情报区各一个目录，都放在 `PRC` 文件夹里：`PRC\ZBPE` `PRC\ZGZU` `PRC\ZHWH` `PRC\ZJSA` `PRC\ZLHW` `PRC\ZPKM` `PRC\ZSHA` `PRC\ZWUQ` `PRC\ZYSH`。
 
 ## 使用
 
 1. 把整个目录放到路径里没有中文的位置，先关掉 EuroScope，双击一次根目录的 `reset.bat`。EuroScope 每次启动都会把 `ipaddr.txt` 改写成 VATSIM 的服务器列表（只剩 AUTOMATIC、SweatBox），`reset.bat` 会写回 CAN 的服务器，并把这个文件设成只读，ES 就改不了了。下载或 git 拉取都不会保留只读属性，所以重新下载后要再运行一次。
-2. 双击情报区目录里的 `<FIR>.prf`（每个情报区只有这一个），插件会自动加载。
+2. 双击 `PRC\<FIR>\<FIR>.prf`（每个情报区只有这一个），插件会自动加载。
 3. ASR 按席位类型放在 `ACC`、`APP`、`TWR` 三个文件夹里，每个席位一个同名 ASR（`APP\ZBAA_APP.asr` 等），地面窗是 `TWR\<ICAO>_GND.asr`。`F1` + 数字是 9 个快捷键：主区调、主机场的 APP / TWR / 地面窗，然后是其他主扇区和机场 APP（主机场取席位最多的，如 ZBAA、ZGGG、ZSSS）；其余用 File → Open 打开。
 4. 连线：Connect，服务器下拉里只有 CAN 的四个 FSD 服务器（`ipaddr.txt`：CAN-Tokyo、CAN-Hangzhou、CAN-Beijing、CAN-HongKong，端口 6809，默认 CAN-Tokyo），不连 VATSIM。呼号下拉里是全部席位（`Data\Settings\Profile.txt`），选中后 INFO 行自动填好席位名称。
 
@@ -14,11 +14,11 @@
 按频率认人、按接管顺序合扇：
 
 - **扇区归属**（ESE `[AIRSPACE]`）：每个空域块一个 `SECTOR`，`OWNER` 依次是本扇区、接管它的上级扇区，一直往上。没人开的分扇自动归上级。EuroScope 的移交对象、下一席位、本席空域都按这个算。
-- **实时扇区显示**（JurinasSector 插件）：按每个在线管制员的主频认他坐哪个扇区（同频多扇区时先看呼号、再看机场前缀），没人坐的扇区归接管它的上级。按持有人上色，自己的空域用橙色加粗；每人在自己最大的那块空域上标出呼号和频率。视野小于 8 NM 时不画。
+- **实时扇区显示**（JurinasSector 插件）：按每个在线管制员的主频认他坐哪个扇区（同频多扇区时先看呼号、再看机场前缀），没人坐的扇区归接管它的上级。和 vatSys 一样，只把自己的空域整块提亮：在背景上盖一层中性的浅灰，不画框，不写呼号和频率，其他管制员的空域也不上色。别人拿走的部分不亮，包括本来归我、被别人开走的分扇（任何高度层），以及我区调空域里别人开的进近和塔台扇区。区调扇区不会挖掉下面的进近。视野小于 8 NM 时不画。
 - **静态扇区线**（只有线，不带扇区名和频率文字）：`SECTORS high`（区调高空扇区线）放在所有雷达屏幕上，一直显示；`SECTORS low`、`SECTORS APP`、`SECTORS TWR`、各席 `<呼号> boundary` 按各席的默认图层打开。
 - **激活后显示**（JurinasSector 插件）：在 EuroScope 跑道对话框（Active airport/runway）里勾选机场（进场或离场任一栏）后：
   - 该机场各交接点的进场交接高度，例如 `AVBOX ARR BJE>BJA 5100/5400M`；
-  - 该机场的 RNAV 进场程序，带航路点名，入口点下标出程序名。如果同时勾了具体的进场跑道，只显示这些跑道的进场。ZSPD SASAN1 这类数字结尾的 RNAV 程序也算 RNAV；带 DME 定位点（如 D202X）的传统进场不自动显示，可在图层菜单里手动打开。
+  - 该机场的 RNAV 进场程序，带航路点名，入口点下标出程序名。如果同时勾了具体的进场跑道，只显示这些跑道的进场。ZSPD SASAN1 这类数字结尾的 RNAV 程序也算 RNAV；带 DME 定位点（如 D202X）的传统进场不自动显示，可在图层菜单里手动打开。勾了进场跑道后，每条 STAR 从它的终点（通常是 IAF）接着画出这条跑道的进近，一直画到复飞点，不画复飞段。同一个点能接上几种进近时，按 ILS、LOC、RNP、VOR、NDB 的顺序选一种。进近数据来自 NavData 的 `apps.txt`，构建时导出到 `Data\Plugins\JurinasSectorpps.txt`。STAR 如果结束在雷达引导点上，那里没有进近可接，就只画到 STAR 终点。
 
 插件命令（每个雷达屏幕单独开关，存进 ASR）：`.jsec` 开关实时扇区，`.jgnd` 开关地面图，`.jhdo` 开关进场交接高度，`.jstar` 开关进场程序，`.jmap` 打开图层菜单。
 
@@ -30,7 +30,7 @@
 - 各席默认打开的图层写在 ASR 的插件数据里（`JurinasFir`、`JurinasLayers`，图层用 8 位 ID 表示）。ES 的 Display settings 里不列出这些图层。
 - 雷达屏幕右上角的 **MAPS** 按钮（或 `.jmap`）打开图层菜单：ACC / TMA / ENR / AD / Airports → ICAO → 程序类别 → 图层，点一下开关，保存 ASR 后记住。ES 菜单显示不了中文，所以菜单里用英文名（例如 `ENR/Waypoints`、`Airports/ZBAA/TWR runway`）。
 - 区调（CTR）席位默认还打开各机场的跑道道面。所有席位的 ASR 都打开地面图（视野小于 80 NM 时显示）。
-- 默认图层（`tools/apply_defaults.py`）：所有雷达席位（区调、进近、塔台）都打开 VOR 和 VOR 识别码、机场符号、主要机场代码；NDB 放在图层菜单的 `ENR/NDB`、`ENR/NDB IDs`，需要时自己打开。
+- 默认图层（`tools/apply_defaults.py`）：所有雷达席位（区调、进近、塔台）都打开 VOR 和 VOR 识别码、机场符号、主要机场代码，以及区域扇区线（高空）和全部进近扇区边界；NDB 放在图层菜单的 `ENR/NDB`、`ENR/NDB IDs`，需要时自己打开。
 - 五边延长线不再是默认图层：在 EuroScope 跑道对话框里勾选跑道（进场或离场都算）后，插件才给这条跑道画延长线，从跑道入口向外 10 NM，两侧对称刻度，每 1 NM 一个短刻度、每 5 NM 一个长刻度；取消勾选就消失。原来的 `APP centrelines` 图层还留在图层菜单里，需要时可手动打开。
 - 线型按 EuroScope 的习惯（`tools/apply_linestyle.py`）：除管制区外廓（2 px）和区调席位边界（1.5 px）外一律 1 px 细线，主次靠亮度区分；边界全是实线，只有低空扇区分界用虚线；程序（SID / STAR / IAP）和 MVA 略透明，压在航迹下面；五边延长线从跑道入口画 10 NM，两侧对称刻度，每 1 NM 短刻度、每 5 NM 长刻度。
 - 实时扇区、进场程序和交接高度也画在背景位图里；插件每秒检查一次在线管制员和激活机场/跑道，变了才重画。文字每种只渲染一次，之后直接贴图。
@@ -47,7 +47,7 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 
 - 88 个机场。ZBAA ZBAD ZBHH ZBSJ ZBTJ ZBYN 用 `ground.json` 的详细地面图。
 - 配色完全按 `style.json`。唯一例外：`style.json` 的跑道端标牌（`border_runway`）是白底白字，字改用 `style.json` 的 `black`。
-- 每个图层按视野宽度显示，机位号、引导线放大后才出现。文字用 Segoe UI Variable Text Semibold（Win11 自带，旧系统退到 Segoe UI Semibold），按字形轮廓绘制：滑行道名、跑道号等标牌是圆角底板加一圈细边，机位号这类无底板的文字带一圈柔和的暗色描边。
+- 每个图层按视野宽度显示：滑行道线在视野 30 NM 以内就显示，机位和引导线 8–12 NM 以内，机位号 6 NM 以内，看整个机场时滑行道和机位都在。文字用 Segoe UI Variable Text Semibold（Win11 自带，旧系统退到 Segoe UI Semibold），按字形轮廓绘制：滑行道名、跑道号等标牌是圆角底板加一圈细边，机位号这类无底板的文字带一圈柔和的暗色描边。
 
 ## ATIS
 
@@ -65,7 +65,7 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 | RDF | 全部 | 频率上有人通话时画方位线 |
 | CAN Discord | 编译后加入 | 自写：Discord 状态。源码 `tools/discord` |
 
-**CAN Discord**：在 Discord 个人状态里显示 “Controlling with CAN”（观察员显示 “Observing on CAN”），第二行是呼号 · 主频 · 正在管制的航空器数，大图是 CAN 图标，鼠标移上去显示平台和呼号，下面一个 CeruleanAvi 按钮，并显示上线时长。只在连上服务器时显示，下线、Sweatbox、回放时清掉。设置在 `Data\Plugins\CANDiscord\CANDiscord.txt`，必须填 `client_id`：在 https://discord.com/developers/applications 新建一个应用，把 Application ID 填进去，应用名就是 Discord 上显示的标题。命令 `.discord` 本次开关。用 `tools\discord\build.bat` 编译出 `Data\Plugins\CANDiscord\CANDiscord.dll` 后，在 EuroScope 的 OTHER SET → Plug-ins 里加载。
+**CAN Discord**：在 Discord 个人状态里显示 “Controlling with CAN”（观察员显示 “Observing on CAN”），第二行是呼号 · 主频 · 正在管制的航空器数，大图是 CAN 图标，鼠标移上去显示平台和呼号，下面两个按钮：CeruleanAvi 和 Join us，都打开 https://ceruleanavi.net/，并显示上线时长。只在连上服务器时显示，下线、Sweatbox、回放时清掉。设置在 `Data\Plugins\CANDiscord\CANDiscord.txt`，必须填 `client_id`：在 https://discord.com/developers/applications 新建一个应用，把 Application ID 填进去，应用名就是 Discord 上显示的标题。命令 `.discord` 本次开关。用 `tools\discord\build.bat` 编译出 `Data\Plugins\CANDiscord\CANDiscord.dll` 后，在 EuroScope 的 OTHER SET → Plug-ins 里加载。
 
 ## 标牌和配色
 
@@ -75,7 +75,7 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 - 挂标牌：呼号 尾流；高度 升降趋势 CFL 地速；第一行另加落地跑道
 - 详细：呼号 尾流；高度 升降趋势 CFL 地速；目的地 机型；下一航路点
 
-配色统一按 `style.json` 的灰色系（`tools/apply_theme.py`）：地图线和文字用几级灰，离场 / SID / 协调 / 自己的空域用橙色 `FDBF6F`，进场 / STAR / ILS / 待接收用蓝色 `9ED2FD`，紧急红。雷达、地面背景统一中深灰 `3C3C3C`，地图线比背景亮，塔台跑道道面用 style.json 的跑道色 `313131`、比背景暗（拖动地图时 ES 先用黑色填新露出的边条，插件随后补画）。EuroScope 自己的顶栏和列表标题栏是写死在 EuroScope.exe 里的墨绿色（`RGB(11,65,54)`），配置文件改不了。插件自己的颜色（实时扇区、标签、MAPS 按钮、进场程序、交接高度）写在 `Data\Plugins\JurinasSector\colours.txt`。标牌：本席管辖白、待接收蓝、移交中橙、已移交灰、非本席灰、紧急红，地面标牌离场橙、进场蓝。高度和 CFL 用米制四位数（十米为单位），地速 km/h。
+配色统一按 `style.json` 的灰色系（`tools/apply_theme.py`）。雷达、地面背景统一用 style.json 里机场区域的中灰 `737373`，和 VATPRC vatSys 的中灰底一个思路：管制区外廓是柔和的浅灰 `A3A3A3`、2 px，插件最后画它，不会被同一条边上的扇区线盖住；航路是半透明的深灰细线；航路点、导航台和次要文字比背景暗；VOR / NDB 三字码用背景色，平时看不见，开扇后在自己提亮的空域里显出来，扇区边界和参考的 vatSys 画面一样用白色和浅灰（区调席位、进近、塔台边界白，区域扇区线浅灰），自己的空域只比背景亮一点，重点内容比背景亮，包括进场 / STAR 浅绿 `A6EBC4`、进近 / 待接收浅蓝 `BFE3FF`、离场 / SID / 协调浅橙。塔台跑道道面用 style.json 的跑道色 `313131`。拖动地图时 ES 先用黑色填新露出的边条，插件会先铺背景色再补画。TopSky 的 100 多个颜色（窗口、菜单、地图、跑道、冲突和间隔工具、CPDLC）、EuroScope 的协调、冲突、航路检查等条目、Ground Radar 的选中框，也都换成了这套配色；`TopSkySettings.txt` 里原来没有的颜色由 `apply_theme.py` 补在文件末尾。EuroScope 自己的顶栏和列表标题栏是写死在 EuroScope.exe 里的墨绿色（`RGB(11,65,54)`），配置文件改不了。插件自己的颜色（实时扇区、标签、MAPS 按钮、进场程序、交接高度、背景）写在 `Data\Plugins\JurinasSector\colours.txt`。标牌按 vatSys（VATPRC）的习惯：本席管辖浅绿 `C8FFC8`、待接收深蓝 `0000BC`、移交中浅橙 `FFCD69`；非本席深灰、已移交和未知更浅的深灰；告警黄、紧急深红。地面标牌离场橙、进场蓝，未知用浅灰，因为机坪是深色的。高度和 CFL 用米制四位数（十米为单位），地速 km/h。
 
 `TopSkyAirspace.txt` 是中国米制 RVSM 高度层表加 88 个机场的过渡高度层，没有数据的机场按 11800 ft（3600 m）。
 
@@ -102,7 +102,7 @@ tools\discord\build.bat                     # 编译 CANDiscord.dll（同上）
 ```powershell
 dotnet run --project tools/NavUpdate -c Release -- --out D:
 avtest   # 先输出到别处对比
-dotnet run --project tools/NavUpdate -c Release --                   # 覆盖本包九个区
+dotnet run --project tools/NavUpdate -c Release --                   # 覆盖本包九个区（自动找 PRC 文件夹）
 dotnet run --project tools/NavUpdate -c Release -- --sector "I:\VS Code Project\my-es-sector" --fir ZBPE
 ```
 

@@ -5,7 +5,8 @@
 1. maps/<FIR>.txt: the navaid layers are split into VOR and NDB (symbols and idents each), so a seat
    can show the VORs alone. The old combined layers (ENR/Navaids, ENR/Navaid IDs) are replaced.
 2. Every radar ASR (ACC, APP, TWR; not the ground windows), and its copy in Data/Reset:
-   - on:  VORs and their idents, airport symbols, main airport codes;
+   - on:  VORs and their idents, airport symbols, main airport codes, area sector lines (high),
+          all APP sector boundaries;
    - off: the extended centrelines - JurinasSector draws those itself for the runways ticked in
      EuroScope's runway dialog (the layers stay in the MAPS menu).
 Running it twice changes nothing.
@@ -30,7 +31,9 @@ NEW = {  # (old layer, kind) -> (key, menu)
     ("T", "v"): ("ENR 航路/VOR 识别码", "ENR/VOR IDs"),
     ("T", "n"): ("ENR 航路/NDB 识别码", "ENR/NDB IDs"),
 }
-ON = [layer_id(k) for k in ("ENR 航路/VOR", "ENR 航路/VOR 识别码", "AD 机场/机场", "AD 机场/机场代码 · 主要")]
+# plus the area sector lines (high) and every APP sector boundary, on every radar seat (towers too)
+ON = [layer_id(k) for k in ("ENR 航路/VOR", "ENR 航路/VOR 识别码", "AD 机场/机场", "AD 机场/机场代码 · 主要",
+                            "ACC 区域/区域扇区 · 高空", "TMA 终端/全部进近扇区")]
 OFF = {layer_id(OLD_SYM), layer_id(OLD_TXT)}
 
 
@@ -121,7 +124,7 @@ if __name__ == "__main__":
     drop = centreline_ids()
     n = 0
     for fir in FIRS:
-        for base in (ROOT / fir, ROOT / "Data" / "Reset" / fir):
+        for base in (ROOT / "PRC" / fir, ROOT / "Data" / "Reset" / "PRC" / fir):
             for p in sorted(base.glob("*/*.asr")):
                 n += fix_asr(p, drop)
     print("ASRs changed:", n)
