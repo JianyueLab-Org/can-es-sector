@@ -4,7 +4,7 @@ DisplayTypeGeoReferenced:1
 SECTORFILE:
 SECTORTITLE:
 SHOWC:1
-SHOWSB:0
+SHOWSB:1
 BELOW:0
 ABOVE:0
 LEADER:-1
@@ -14,7 +14,7 @@ HISTORY_DOTS:0
 SIMULATION_MODE:4
 DISABLEPANNING:0
 DISABLEZOOMING:0
-DisplayRotation:0
+DisplayRotation:67
 TAGFAMILY:CAN-sector
 PLUGIN:JurinasSector:JurinasFir:ZSHA
 PLUGIN:JurinasSector:JurinasLayers:665ff76e

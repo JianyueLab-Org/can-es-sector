@@ -17,7 +17,7 @@ observing=Observing on CAN
 show_tracked=1
 
 # buttons under the presence, at most two (empty label = no button)
-button_label=CeruleanAvi
+button_label=CAN
 button_url=https://ceruleanavi.net/
 button2_label=Join us
 button2_url=https://ceruleanavi.net/

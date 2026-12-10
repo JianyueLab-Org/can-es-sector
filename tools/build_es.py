@@ -5,12 +5,13 @@ Sources (paths overridable on the command line):
   --navdata  Documents/vatSys Files/NavData      public NavData 2612: resolves names to coordinates
   --ground   Downloads/ground.json               preferred ground layout (airports it covers)
   --style    Downloads/style.json                ground colours
+  --charts   (optional) <ICAO>/*.pdf charts      procedure altitudes in the charted metres
 
 Output (into --out, default: repository root):
   Data/Settings/Tag.txt, Symbology.txt, Profile.txt
   Data/Plugins/TopSky/TopSkySettings.txt, TopSkyAirspace.txt
   Data/Plugins/GRplugin/GRpluginSettings.txt, GRpluginStands.txt
-  Data/Plugins/JurinasSector/ground.txt, sectors.txt, handover.txt, procs.txt, apps.txt   (read by JurinasSector.dll)
+  Data/Plugins/JurinasSector/ground.txt, sectors.txt, handover.txt, procs.txt, apps.txt, alts.txt   (read by JurinasSector.dll)
   PRC/<FIR>/<FIR>.sct, <FIR>.ese and every prf; PRC/<FIR>/ACC, APP, TWR: the ASRs of that seat type
 
 Not ported on purpose: vatSys plugins (the live ownership display is rewritten in JurinasSector).
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import shutil
 import collections
+import functools
 import hashlib
 import json
 import math
@@ -386,7 +388,7 @@ class Builder:
 
     def do_boundaries(self, sec, maps):
         """Static sector lines and frequencies (ACC 区域 / TMA 终端 Boundaries.xml) as GEO and free text;
-        the arrival handover altitudes (交接高度 · ICAO) go to the plugin, shown for active airports."""
+        the arrival handover altitudes (交接高度 · ICAO) go to handover.txt, for the COPX (apply_copx.py)."""
         for d in ("ACC 区域", "TMA 终端"):
             p = maps / d / "Boundaries.xml"
             if not p.exists():
@@ -658,7 +660,7 @@ class Builder:
             o += [l for _, l in sorted(self.gnd[icao], key=lambda x: x[0])]
         p = self.out / "Data" / "Plugins" / "JurinasSector" / "ground.txt"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("\n".join(o) + "\n", encoding="utf-8")
+        p.write_text("\n".join(ground_extra(o)) + "\n", encoding="utf-8")
 
     # ------------------------------------------------------------ live sectors (vatSys Sectors/Volumes)
     def do_live_sectors(self, sec):
@@ -847,6 +849,7 @@ class Builder:
             icao = f.get("Airport")
             name = sec.airports.get(icao, {}).get("name", icao)
             sec.positions.append(f"{icao}_ATIS:{name} ATIS:{f.get('Frequency')}:{icao}A:-:{icao}:ATIS:-:-::")
+            self.profiles.setdefault(f"{icao}_ATIS", [f"{name} Information"])  # its INFO line: the station
 
     def do_sidsstars(self, sec):
         root = ET.parse(self.vs / sec.fir / "Airspace.xml").getroot()
@@ -1064,7 +1067,8 @@ class Builder:
                              "PLUGIN:JurinasSector:JurinasGround:1"]
                     fn = f"{icao}_GND.asr"
                     self.write_reset(fir, "TWR", fn, asr_text(fn, lines, center, rng, ground=icao,
-                                                              elev=self.nav.airports.get(icao, {}).get("elev", "0")))
+                                                              elev=self.nav.airports.get(icao, {}).get("elev", "0"),
+                                                              rotation=gr_rotation(sec.runways, icao)))
                     groups["TWR"][icao].append(fn)
                 else:
                     # the map is drawn by JurinasSector: the ASR names the FIR and the layers to open
@@ -1076,10 +1080,21 @@ class Builder:
                              f"PLUGIN:JurinasSector:JurinasLayers:{' '.join(layer_id(m) for m in layers)}"]
                     # ground map on every screen, area seats too (the plugin draws it below 80 NM)
                     lines.append("PLUGIN:JurinasSector:JurinasGround:1")
-                    fn = f"{p.get('Name')}.asr"
                     cs = p.get("Name")
                     kind = "ACC" if cs.endswith(("_CTR", "_FSS")) else "APP" if cs.endswith(("_APP", "_DEP")) else "TWR"
-                    self.write_reset(fir, kind, fn, asr_text(fn, lines, center, rng))
+                    if kind == "TWR":
+                        # tower seats on the Ground Radar display too, marked _GR in the file name: the
+                        # GR plugin's labels on the ground, traffic within 10 NM, and JurinasSector's
+                        # final approach inset (bottom right) for this airport
+                        fn = f"{cs}_GR.asr"
+                        icao = cs[:4]
+                        self.write_reset(fir, kind, fn, asr_text(
+                            fn, lines + [f"PLUGIN:JurinasSector:JurinasFinal:{icao}"], center, rng, ground=icao,
+                            radius=10, elev=self.nav.airports.get(icao, {}).get("elev", "0"),
+                            rotation=gr_rotation(sec.runways, icao)))
+                    else:
+                        fn = f"{cs}.asr"
+                        self.write_reset(fir, kind, fn, asr_text(fn, lines, center, rng))
                     if kind == "ACC":
                         groups["ACC"].append(fn)
                     else:
@@ -1097,7 +1112,7 @@ class Builder:
         acc = sorted(acc, key=lambda f: (f[:4] != (top or "")[:4], bool(re.search(r"\d", f)), f.count("_"), f))
         keys = [f"ACC\\{f}" for f in acc[:1]]
         keys += [f"APP\\{f}" for f in app.get(main, [])[:1]]
-        keys += [f"TWR\\{f}" for f in (f"{main}_TWR.asr", f"{main}_GND.asr") if f in twr.get(main, [])]
+        keys += [f"TWR\\{f}" for f in (f"{main}_TWR_GR.asr", f"{main}_GND.asr") if f in twr.get(main, [])]
         keys += [f"ACC\\{f}" for f in acc[1:] if not re.search(r"\d", f)]
         keys += [f"APP\\{f[0]}" for i, f in app.items() if i != main and f]
         f = self.out / FIRS_DIR / fir / f"{fir}.prf"
@@ -1136,7 +1151,7 @@ class Builder:
         write(self.out / "Data" / "Settings" / "Profile.txt", self.profile_text())
         self.write_ground()
         hand = self.out / "Data" / "Plugins" / "JurinasSector" / "handover.txt"
-        hand.write_text("# JurinasSector arrival handover altitudes (shown for airports active for arrival): H icao lat,lon text\n"
+        hand.write_text("# arrival handover altitudes (vatSys 交接高度; read by tools/apply_copx.py for the COPX): H icao lat,lon text\n"
                         + "".join(f"H\t{i}\t{c[0]:.6f},{c[1]:.6f}\t{t}\n" for i, c, t in dict.fromkeys(self.handover)),
                         encoding="utf-8")
         o = ["# JurinasSector STARs, shown for the runways active for arrival",
@@ -1152,6 +1167,8 @@ class Builder:
         (self.out / "Data" / "Plugins" / "JurinasSector" / "procs.txt").write_text("\n".join(o) + "\n", encoding="utf-8")
         (self.out / "Data" / "Plugins" / "JurinasSector" / "apps.txt").write_text(
             approaches_text(Path(self.a.navdata) / "apps.txt", {p[0] for p in self.procs}), encoding="utf-8")
+        (self.out / "Data" / "Plugins" / "JurinasSector" / "alts.txt").write_text(
+            star_alts_text(Path(self.a.navdata) / "stars.txt", {p[0] for p in self.procs}), encoding="utf-8")
         live = self.out / "Data" / "Plugins" / "JurinasSector" / "sectors.txt"
         live.write_text("# JurinasSector live sectors: S id callsign MHz parent | B lat,lon;...\n"
                         + "\n".join(self.live) + "\n", encoding="utf-8")
@@ -1244,6 +1261,139 @@ LOD = {"aerodrome": 80, "grass": 30, "ground": 30, "apron": 30, "shoulder": 30, 
 APP_PRIO = {"ILS": 0, "LOC": 1, "RNV": 2, "VDM": 3, "NDM": 4, "NDB": 5}
 
 
+def ground_extra(lines, path=HERE / "ground_extra.txt"):
+    """ground.txt lines with tools/ground_extra.txt merged in: what the ground sources lack (from the published aerodrome charts).
+    Per airport its fills and lines go after the airport's own (under the labels), its labels last,
+    and the airport's bounds grow to cover them."""
+    if not path.exists():
+        return lines
+    add, icao = collections.defaultdict(list), ""
+    for l in path.read_text(encoding="utf-8").splitlines():
+        t = l.split("\t")
+        if t[0] == "A":
+            icao = t[1]
+        elif icao and t[0] in ("F", "L", "T"):
+            add[icao].append(l)
+    out, i = [], 0
+    while i < len(lines):
+        t = lines[i].split("\t")
+        if t[0] != "A" or t[1] not in add:
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and not lines[j].startswith("A\t"):
+            j += 1
+        body, extra = lines[i + 1:j], add[t[1]]
+        b = [float(v) for v in t[2:6]]
+        for l in extra:
+            for q in l.split("\t")[-1 if l[0] != "T" else 5].split(";"):
+                if "," in q:
+                    la, lo = map(float, q.split(","))
+                    b = [min(b[0], la), min(b[1], lo), max(b[2], la), max(b[3], lo)]
+        shapes = [l for l in extra if l[0] != "T"]
+        k = max((n + 1 for n, l in enumerate(body) if l[0] in "FL"), default=0)
+        body = body[:k] + shapes + body[k:] + [l for l in extra if l[0] == "T"]
+        out.append(f"A\t{t[1]}\t{b[0]:.6f}\t{b[1]:.6f}\t{b[2]:.6f}\t{b[3]:.6f}")
+        out += body
+        i = j
+    return out
+
+
+CHARTS = None  # folder of the airports' chart PDFs, <ICAO>/*.pdf (--charts); None: not used
+
+
+@functools.lru_cache(maxsize=None)
+def chart_pairs(icao):
+    """The altitudes printed on an airport's charts as metres/feet pairs ("1028/3370'"), each with
+    the pages it is on: [(metres, feet, [(words, runways), ...])]. Heights in brackets
+    ("(900)/(3000')") are not altitudes and are left out."""
+    if not CHARTS or not icao:
+        return ()
+    try:
+        import fitz
+    except ImportError:
+        return ()
+    pat = re.compile(r"(?<![\d(.])(\d{3,5})\s*/\s*(\d{3,5})['’′]")
+    out = collections.defaultdict(list)
+    for f in sorted((Path(CHARTS) / icao).glob("*.pdf")):
+        try:
+            doc = fitz.open(f)
+        except Exception:
+            continue
+        for pg in doc:
+            text = pg.get_text()
+            page = (frozenset(text.split()),
+                    frozenset(r for g in re.findall(r"RWY\s*([\dLRC/]+)", text) for r in g.split("/") if r))
+            for m in pat.finditer(text):
+                mt, ft = int(m.group(1)), int(m.group(2))
+                if abs(mt * 3.28084 - ft) <= 0.02 * ft + 20:  # a real m/ft pair, not two other numbers
+                    out[(mt, ft)].append(page)
+    return tuple((mt, ft, pages) for (mt, ft), pages in sorted(out.items()))
+
+
+def alt_text(c, icao=None, fix=None, rwy=None):
+    """NavData altitude constraint (feet: "2960+", "1810-", "1810", "---") as charted in China, in
+    metres: on (within 100 ft of) a China metric level's flight level that level (13800 -> 4200,
+    2960 -> 900); else the charted metres of an m/ft pair of the airport's charts within 60 ft
+    (3380 -> 1028, charted 1028/3370'): from a page naming the fix, then one for the runway, then
+    the nearest in feet, then the most printed; else to 50 m (whole hundreds of feet) or 10 m.
+    "≥900", "≤550", "550"; "" for none."""
+    m = re.fullmatch(r"(\d+)([+-]?)", c or "")
+    if not m:
+        return ""
+    ft = int(m.group(1))
+    v = next((mt for mt, fl in METRIC_LEVELS if abs(ft - fl * 100) <= 100), None)
+    if v is None:
+        near = sorted((not any(fix in w for w, _ in pages), not any(rwy in r for _, r in pages),
+                       abs(f - ft), -len(pages), mt)
+                      for mt, f, pages in chart_pairs(icao) if abs(f - ft) <= 60)
+        if near:
+            v = near[0][-1]
+    if v is None:
+        # a value in whole hundreds of feet carries the charted metres only to ±15 m: those to 50 m
+        step = 50 if ft % 100 == 0 else 10
+        v = int(round(ft * 0.3048 / step)) * step
+    return {"+": "≥", "-": "≤"}.get(m.group(2), "") + str(v)
+
+
+# China metric RVSM levels (m) and the flight levels flown for them (100 ft), as in the plugin's tags
+METRIC_LEVELS = [(600, 20), (900, 30), (1200, 39), (1500, 49), (1800, 59), (2100, 69), (2400, 79), (2700, 89),
+                 (3000, 98), (3300, 108), (3600, 118), (3900, 128), (4200, 138), (4500, 148), (4800, 157),
+                 (5100, 167), (5400, 177), (5700, 187), (6000, 197), (6300, 207), (6600, 217), (6900, 226),
+                 (7200, 236), (7500, 246), (7800, 256), (8100, 266), (8400, 276), (8900, 291), (9200, 301),
+                 (9500, 311), (9800, 321), (10100, 331), (10400, 341), (10700, 351), (11000, 361), (11300, 371),
+                 (11600, 381), (11900, 391), (12200, 401), (12500, 411), (13100, 430), (13700, 449), (14300, 469),
+                 (14900, 489), (15500, 509), (16100, 528)]
+
+
+def star_alts_text(stars_txt, icaos):
+    """JurinasSector alts.txt: the altitude constraints of the STARs (NavData stars.txt) per fix and
+    runway ("*" any) and STAR, so a fix shows what the STAR drawn through it says (GUVBA: ≥4200 on
+    GUVB4E, ≥6000 on GUVB7X), at the STAR fixes of the runways active for arrival. Only where the STAR
+    sets one: a fix repeating the restriction of the one before it on the same STAR is left out."""
+    o = ["# JurinasSector STAR altitude constraints (NavData stars.txt, metres): C icao star rwy fix text"]
+    seen, icao, last = set(), "", {}
+    num = re.compile(r"-?\d+\.\d+")
+    for line in open(stars_txt, encoding="utf-8", errors="replace"):
+        if line.startswith("["):
+            icao = line.strip()[1:-1]
+            continue
+        t = line.split()
+        if icao not in icaos or len(t) < 6 or t[0] == "T" or not num.fullmatch(t[4]) or t[1][:1] == "/":
+            continue
+        a = alt_text(t[2], icao, t[1], t[3])
+        seq = (icao, t[0], t[3])
+        if not a or last.get(seq) == a:
+            continue
+        last[seq] = a
+        k = (icao, t[0], "*" if t[3] == "---" else t[3], t[1], a)
+        if k not in seen:
+            seen.add(k)
+            o.append("C\t" + "\t".join(k))
+    return "\n".join(o) + "\n"
+
+
 def approaches_text(apps_txt, icaos):
     """JurinasSector apps.txt from NavData apps.txt: every approach of the given airports, one line per
     transition: the transition legs, then the final segment up to the missed approach point (the
@@ -1264,9 +1414,10 @@ def approaches_text(apps_txt, icaos):
             continue
         i = fl[0]
         rows[(icao, t[0], t[1])].append((fix, float(t[i]), float(t[i + 1]), t[i - 2],
-                                         t[i + 2] if i + 2 < len(t) else "----"))
+                                         t[i + 2] if i + 2 < len(t) else "----", t[i - 1]))
     o = ["# JurinasSector approaches (NavData apps.txt), joined to the STARs of the active arrival runways",
-         "# A icao rwy approach prio fix:lat,lon;...  (one transition, then the final segment to the MAP)"]
+         "# A icao rwy approach prio fix:lat,lon;... alt;...  (one transition, then the final segment to the MAP;",
+         "#   alt: each fix's altitude constraint in metres, the later leg's when a fix repeats, \"-\" none)"]
     for (icao, rwy, app), rs in sorted(rows.items()):
         prio = APP_PRIO.get(app[:3], 9)
         final, ended = [], False
@@ -1282,11 +1433,21 @@ def approaches_text(apps_txt, icaos):
                 trans.setdefault(r[4], []).append(r)
         for path in [tr + final for tr in trans.values()] or [final]:
             pts = []
-            for f, la, lo, *_ in path:
+            for f, la, lo, role, _, c in path:
+                a = "" if role == "MAP" else alt_text(c, icao, f, rwy)
                 if not pts or pts[-1][0] != f:
-                    pts.append((f, la, lo))
+                    pts.append([f, la, lo, a])
+                elif a:
+                    pts[-1][3] = a
+            prev = ""   # a restriction repeating the one before it is not written again
+            for q in pts:
+                if q[3] == prev:
+                    q[3] = ""
+                elif q[3]:
+                    prev = q[3]
             if len(pts) >= 2:
-                o.append(f"A\t{icao}\t{rwy}\t{app}\t{prio}\t" + ";".join(f"{f}:{la:.6f},{lo:.6f}" for f, la, lo in pts))
+                o.append(f"A\t{icao}\t{rwy}\t{app}\t{prio}\t" + ";".join(f"{f}:{la:.6f},{lo:.6f}" for f, la, lo, _ in pts)
+                         + "\t" + ";".join(a or "-" for *_, a in pts))
     return "\n".join(o) + "\n"
 
 
@@ -1295,7 +1456,7 @@ def hexcol(c):
 
 
 # ES facility code and default visibility range (NM) by callsign suffix
-FACILITY = {"FSS": (7, 1500), "CTR": (6, 600), "APP": (5, 150), "DEP": (5, 150), "TWR": (4, 50),
+FACILITY = {"FSS": (7, 1500), "CTR": (6, 600), "APP": (5, 150), "DEP": (5, 150), "TWR": (4, 50), "ATIS": (4, 50),
             "GND": (3, 20), "DEL": (2, 20), "RMP": (3, 20)}
 
 
@@ -1371,20 +1532,42 @@ def short_name(n):
     return "MAP " + ident(n.encode("ascii", "ignore").decode() or str(abs(hash(n)) % 10000))
 
 
-def asr_text(fn, lines, center, rng, ground=None, elev="0"):
+def gr_rotation(runways, icao):
+    """Display rotation for a Ground Radar screen of the airport: its longest runway across the
+    screen, which then fills the (wide) window instead of standing north-up. EuroScope turns the
+    map clockwise by the value (packages use +6 for magnetic-up at 7° W), so a runway of true bearing
+    b lies across at 90 - b, kept within -90..90."""
+    best = None
+    for r in runways:
+        if r[6] != icao:
+            continue
+        (la1, lo1), (la2, lo2) = r[4], r[5]
+        k = math.cos(math.radians((la1 + la2) / 2))
+        dx, dy = (lo2 - lo1) * k, la2 - la1
+        if best is None or dx * dx + dy * dy > best[0]:
+            best = (dx * dx + dy * dy, math.degrees(math.atan2(dx, dy)))
+    if not best:
+        return 0.0
+    d = (90 - best[1]) % 180
+    return round(d - 180 if d > 90 else d, 1)
+
+
+def asr_text(fn, lines, center, rng, ground=None, elev="0", radius=3, rotation=0.0):
+    """An ASR. Ground (Ground Radar display) screens show aircraft on the ground (SHOWSB: EuroScope
+    takes slow aircraft on the ground as standby, m_AssumeSlowAcAsStandby); radar screens do not."""
     half = max(rng, 1) / 2
     dlat = half / 60
     dlon = half / (60 * max(0.2, math.cos(math.radians(center[0]))))
     h = [f"DisplayTypeName:{'Ground Radar display' if ground else 'Standard ES radar screen'}",
          f"DisplayTypeNeedRadarContent:{0 if ground else 1}", "DisplayTypeGeoReferenced:1",
-         "SECTORFILE:", "SECTORTITLE:", "SHOWC:1", "SHOWSB:0", "BELOW:0", "ABOVE:0",
+         "SECTORFILE:", "SECTORTITLE:", "SHOWC:1", f"SHOWSB:{1 if ground else 0}", "BELOW:0", "ABOVE:0",
          f"LEADER:{-1 if ground else 3}", f"SHOWLEADER:{0 if ground else 1}", "TURNLEADER:0",
          f"HISTORY_DOTS:{0 if ground else 5}", f"SIMULATION_MODE:{4 if ground else 1}",
-         "DISABLEPANNING:0", "DISABLEZOOMING:0", "DisplayRotation:0", f"TAGFAMILY:{TAG_FAMILY}"]
+         "DISABLEPANNING:0", "DISABLEZOOMING:0", f"DisplayRotation:{rotation:g}", f"TAGFAMILY:{TAG_FAMILY}"]
     h += lines
     h.append(f"WINDOWAREA:{center[0] - dlat:.6f}:{center[1] - dlon:.6f}:{center[0] + dlat:.6f}:{center[1] + dlon:.6f}")
     if ground:
-        h += [f"PLUGIN:Ground Radar plugin:AirportElevation:{elev}", "PLUGIN:Ground Radar plugin:AirportRadius:3",
+        h += [f"PLUGIN:Ground Radar plugin:AirportElevation:{elev}", f"PLUGIN:Ground Radar plugin:AirportRadius:{radius}",
               f"PLUGIN:Ground Radar plugin:GroundMode:{ground}"]
     return "\n".join(h) + "\n"
 
@@ -1393,7 +1576,8 @@ def asr_text(fn, lines, center, rng, ground=None, elev="0"):
 PLUGINS = [("JurinasSector\\JurinasSector.dll", True),  # own: ground map + live sectors
            ("TopSky\\TopSky.dll", True), ("GRplugin\\GRplugin.dll", True)]
 TWR_PLUGINS = [("RDF\\RDFPlugin.dll", True)]  # transmitting-aircraft bearing line: tower/ground only
-END_PLUGINS = [("CANDiscord\\CANDiscord.dll", False)]  # Discord presence, every seat
+END_PLUGINS = [("VCH\\VCH.dll", False),  # VCH (Jan Fries, GPL v3): departure requests in order
+               ("CANDiscord\\CANDiscord.dll", False)]  # Discord presence, every seat
 
 SETTINGS_FILES = {
     "SettingsfileTAGS": "Settings\\Tag.txt", "SettingsfileSYMBOLOGY": "Settings\\Symbology.txt",
@@ -1406,7 +1590,7 @@ SETTINGS_FILES = {
                                                           "ORIGPLANE", "STUP", "TAXIOUT", "TAKEOFF", "ADCS", "TAXIIN")},
 }
 # list items/functions of plugins this package loads; columns of other plugins are dropped
-LIST_PLUGINS = {"", "TopSky plugin", "Ground Radar plugin", "JurinasSector"}
+LIST_PLUGINS = {"", "TopSky plugin", "Ground Radar plugin", "JurinasSector", "VCH"}
 
 
 def lists_text(src):
@@ -1430,7 +1614,55 @@ def lists_text(src):
                     f[fn], f[pl] = "0", ""
             l = ":".join(f)
         out.append(l)
-    return "\n".join(out) + "\n"
+    return departure_list(arrival_list("\n".join(out) + "\n"))
+
+
+# VCH's departure request items (VCH.dll 0.8.4): the request with its queue number, its time, and
+# the request menu on a click
+VCH_COLUMNS = ["m_Column:REQ:6:1:540:548:0:1:VCH:VCH::1:0.0", "m_Column:RQT:5:1:544:548:0:1:VCH:VCH::1:0.0"]
+
+
+def departure_list(text):
+    """The departure list in the order the requests came in: VCH's REQ (request, click: request menu)
+    and RQT (request time) after the callsign, the list sorted on RQT (m_OrderingColumn counts from 1)."""
+    m = re.search(r"(?ms)^DEP\r?\n(.*?)^END\r?\n", text)
+    if not m or "VCH" in m.group(1):
+        return text
+    lines = m.group(1).splitlines()
+    out, done = [], False
+    for l in lines:
+        if l.startswith("m_OrderingColumn:"):
+            l = "m_OrderingColumn:2"
+        out.append(l)
+        if not done and l.startswith("m_Column:ACID:"):
+            out += VCH_COLUMNS
+            done = True
+    return text[:m.start(1)] + "\n".join(out) + "\n" + text[m.end(1):]
+
+
+def arrival_list(text):
+    """The arrival list (ARR) open by default under DEP: landing traffic in one place (the sector exit
+    list holds every aircraft I control, arrivals included). Columns: callsign, COM, type,
+    destination, STAR, runway (as in SIL), AFL, CFL (its own), ETA, ASSR."""
+    blocks, name = {}, None
+    for l in text.splitlines():
+        if name is None and l.strip() and ":" not in l:
+            name = l.strip()
+            blocks[name] = []
+        elif l.strip() == "END":
+            name = None
+        elif name:
+            blocks[name].append(l)
+    if "ARR" not in blocks or "SIL" not in blocks:
+        return text
+    col = lambda b, n: next((l for l in blocks[b] if l.startswith(f"m_Column:{n}:") or l.startswith(f"m_Column: {n}:")
+                             or l.startswith(f"m_Column:  {n}:")), None)
+    head = [l for l in blocks["ARR"] if not l.startswith("m_Column")]
+    head = [{"m_Visible": "m_Visible:1", "m_X": "m_X:0", "m_Y": "m_Y:147"}.get(l.split(":")[0], l) for l in head]
+    cols = [col("SIL", n) for n in ("ACID", "COM", "ATYP", "ADES", "STAR", "ARWY")]
+    cols += [col("ARR", "AFL"), col("ARR", "CFL"), col("SIL", "ETA"), col("ARR", "ASSR")]
+    new = "ARR\n" + "\n".join(head + [c for c in cols if c]) + "\nEND\n"
+    return re.sub(r"(?ms)^ARR\r?\n.*?^END\r?\n", lambda m: new, text, count=1)
 
 
 # CAN FSD servers (https://api.ceruleanavi.net/api/v1/servers), written to ipaddr.txt; the connect
@@ -1597,7 +1829,7 @@ PLUGIN_COLOURS = {
     "ButtonEdge": ("WindowButtonSelected", 255),
     "Halo": ("ASDBackground", 170),
     "ProcFix": ("AirportText", 255), "ProcName": ("ApproachPath", 255),
-    "Handover": ("SectorFreq", 255),
+    "ProcAlt": ("SectorFreq", 255),
 }
 
 
@@ -1728,6 +1960,16 @@ RawVideo_Brightness=100
 RawVideo_Afterglow=50
 Track_PredictionLine_APP=1
 Track_PredictionLine_TWR=1
+Track_Heading_Line=1
+System_State_OnFreq=STBY
+System_State_StartUp=STUP
+System_State_Push=PUSH
+System_State_Taxi_In=TAXI
+System_State_Taxi_Out=TAXI
+System_State_LineUp=LUAW
+System_State_Depa=DEPA
+System_State_DeIce=DICE
+System_State_Parked=ONB
 Label=GND:DEP:0:DRWY,0,0:ALRT,0,1
 Label=GND:DEP:1:CALLSIGN,0,0
 Label=GND:DEP:2:ATYP,0,0:WTC,0,1
@@ -1763,6 +2005,8 @@ def main():
     ap.add_argument("--navdata", default=str(HOME / "Documents" / "vatSys Files" / "NavData"))
     ap.add_argument("--ground", default=str(HOME / "Documents" / "Downloads" / "ground.json"))
     ap.add_argument("--style", default=str(HOME / "Documents" / "Downloads" / "style.json"))
+    ap.add_argument("--charts", help="folder of the airports' chart PDFs (<ICAO>/*.pdf): procedure altitudes "
+                                     "in the charted metres (needs PyMuPDF)")
     ap.add_argument("--out", default=str(HERE.parent))
     ap.add_argument("--fir", nargs="*", default=FIRS)
     ap.add_argument("--plugins-from", default="J:/EuroScope/Sector-main",
@@ -1771,6 +2015,8 @@ def main():
                     help="start from scratch: drop what EuroScope saved into the prfs (session, ATIS, recent "
                          "files) and its runway selections (.rwy)")
     args = ap.parse_args()
+    global CHARTS
+    CHARTS = args.charts
     # EuroScope keeps the plugin DLLs and sector files open, and writes its prf back when it closes
     running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq EuroScope.exe", "/NH"],
                              capture_output=True, text=True, errors="replace").stdout

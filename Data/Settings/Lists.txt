@@ -53,9 +53,11 @@ m_X:0
 m_Y:113
 m_LineNumber:0d
 m_Resizable:1
-m_OrderingColumn:4
+m_OrderingColumn:2
 m_HeaderOnly:0
 m_Column:ACID:9:1:9:6:0:1::TopSky plugin::0:0.0
+m_Column:REQ:6:1:540:548:0:1:VCH:VCH::1:0.0
+m_Column:RQT:5:1:544:548:0:1:VCH:VCH::1:0.0
 m_Column:COM:3:1:58:32:0:1:TopSky plugin:::0:0.0
 m_Column:ATYP:6:1:70:7:0:1:TopSky plugin:::1:0.0
 m_Column:ADEP:7:1:10007:1001:0:1:TopSky plugin:TopSky plugin::1:0.0
@@ -71,17 +73,22 @@ m_Column:STS:7:1:3:13:13:1:Ground Radar plugin:Ground Radar plugin:Ground Radar 
 m_Column:FR:6:1:63:0:0:1::::1:0.0
 END
 ARR
-m_Visible:0
-m_X:200
-m_Y:500
+m_Visible:1
+m_X:0
+m_Y:147
 m_LineNumber:10d
 m_Resizable:1
 m_OrderingColumn:1
 m_HeaderOnly:0
-m_Column: Callsign:10:0:10021:6:0:1:TopSky plugin:TopSky plugin::0:0.0
-m_Column:N/ATYP:7:0:10022:0:0:1:TopSky plugin:::1:0.0
+m_Column:ACID:9:1:9:6:0:1::TopSky plugin::0:0.0
+m_Column:COM:3:1:58:32:0:1:TopSky plugin:::0:0.0
+m_Column:ATYP:6:1:70:0:0:1:TopSky plugin:::0:0.0
+m_Column:ADES:10:1:79:0:0:1:TopSky plugin:::0:0.0
+m_Column:STAR:10:1:10012:18:18:1:TopSky plugin:::0:0.0
+m_Column:ARWY:7:1:10010:19:19:1:TopSky plugin:::0:0.0
 m_Column: AFL:5:0:10013:22:99:1:TopSky plugin:TopSky plugin:TopSky plugin:1:0.0
 m_Column:  CFL:6:0:10002:12:99:1:TopSky plugin:TopSky plugin:TopSky plugin:1:0.0
+m_Column:ETA:7:1:10033:0:0:1:TopSky plugin:::0:0.0
 m_Column: ASSR:7:0:10023:62:81:1:TopSky plugin:TopSky plugin:TopSky plugin:1:0.0
 END
 FP

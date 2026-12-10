@@ -101,7 +101,7 @@ PLUGIN = {
     "ButtonText": P["text"] + "FF", "ButtonPlate": P["black"] + "E6", "ButtonEdge": P["taxi"] + "FF",
     "Halo": P["bg"] + "C8", "Hover": P["white"] + "FF",  # halo in the background grey: suits dark and light text
     "Background": P["bg"] + "FF",  # strips a drag uncovers, before EuroScope redraws
-    "ProcFix": P["l8"] + "FF", "ProcName": P["star"] + "FF", "ProcApp": P["blue"] + "FF", "Handover": P["sand"] + "FF",
+    "ProcFix": P["l8"] + "FF", "ProcName": P["star"] + "FF", "ProcApp": P["blue"] + "FF", "ProcAlt": P["sand"] + "FF",  # STAR altitude constraints
     "Centreline": P["l6"] + "FF",  # extended centrelines of the active runways
 }
 

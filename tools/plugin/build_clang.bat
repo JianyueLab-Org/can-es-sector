@@ -5,6 +5,9 @@ REM VisualCppTools.Community.VS2017Layout + the Windows 10/11 SDK. Close EuroSco
 REM Paths overridable: LLVM, VCDIR (the package's lib\native), SDKDIR, SDKVER.
 setlocal
 cd /d "%~dp0"
+REM lld replaces a DLL even while EuroScope has it loaded; the running EuroScope then crashes
+REM (0xc0000006 in-page error) the first time it runs plugin code it had not paged in yet
+tasklist /fi "imagename eq EuroScope.exe" 2>nul | find /i "EuroScope.exe" >nul && (echo [x] EuroScope is running: close it first & exit /b 1)
 if not defined LLVM set "LLVM=C:\Program Files\LLVM\bin"
 if not defined VCDIR set "VCDIR=C:\msvc-portable\vc1411\lib\native"
 if not defined SDKDIR set "SDKDIR=C:\Program Files (x86)\Windows Kits\10"
@@ -20,7 +23,7 @@ set "LIBD=%SDKDIR%\Lib\%SDKVER%"
    /imsvc "%VCDIR%\include" /imsvc "%INC%\ucrt" /imsvc "%INC%\shared" /imsvc "%INC%\um" ^
    /Fe"%OUT%\JurinasSector.dll" JurinasSector.cpp ^
    /link /LIBPATH:"%VCDIR%\lib\x86" /LIBPATH:"%LIBD%\ucrt\x86" /LIBPATH:"%LIBD%\um\x86" ^
-   EuroScopePlugInDll.lib gdiplus.lib user32.lib /SUBSYSTEM:WINDOWS || (echo [x] build failed & exit /b 1)
+   EuroScopePlugInDll.lib gdiplus.lib user32.lib gdi32.lib comctl32.lib /SUBSYSTEM:WINDOWS || (echo [x] build failed & exit /b 1)
 del /q "%OUT%\JurinasSector.exp" "%OUT%\JurinasSector.lib" "JurinasSector.obj" >nul 2>&1
 echo [ok] %OUT%\JurinasSector.dll
 endlocal

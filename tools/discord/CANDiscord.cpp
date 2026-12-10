@@ -38,7 +38,7 @@ struct Config {
     std::string network = "Cerulean Aviation Network";
     std::string details = "Controlling with CAN";
     std::string observing = "Observing on CAN";
-    std::string buttonLabel = "CeruleanAvi";
+    std::string buttonLabel = "CAN";
     std::string buttonUrl = "https://ceruleanavi.net/";
     std::string button2Label = "Join us";
     std::string button2Url = "https://ceruleanavi.net/";

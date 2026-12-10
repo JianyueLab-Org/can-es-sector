@@ -8,22 +8,29 @@
 //    Only the own airspace is lit, like vatSys jurisdiction, minus what others hold inside it;
 //    no fills or labels for the other controllers.
 //
-//  * Set active for arrival in EuroScope's runway dialog: the airport's arrival handover altitudes
-//    (handover.txt, vatSys 交接高度 · ICAO) and the STARs of its active arrival runways (procs.txt),
-//    each running on into the runway's approach from the fix it ends at (apps.txt, to the MAP).
+//  * Set active for arrival in EuroScope's runway dialog: the STARs of the airport's active arrival
+//    runways (procs.txt), each running on into the runway's approach from the fix it ends at
+//    (apps.txt, to the MAP). STARs show up to a 600 NM view, their fix names up to 450 NM; STAR
+//    names are not drawn. Under each fix name its altitude constraint in metres as charted (line
+//    under: at or above, over: at or below, both: at; NavData alts.txt for STARs, apps.txt for
+//    approaches); the ALT button (top right) or .jalt turns them off.
 //
 //  * Map layers: every vatSys map (maps/<FIR>.txt: lines, fills, texts, fix/navaid symbols) is drawn
 //    here instead of by EuroScope, into its cached background bitmap. The ASR names the FIR and the
-//    open layers; the MAPS button (top right) or .jmap opens the layer menu.
+//    open layers; the MAPS button (top right) or .jmap opens the Display Settings window: a filter
+//    and a tree of the layers with checkboxes, like EuroScope's own, and the plugin's switches.
 //
 //  * Hold left ALT over a fix, navaid or airport: it is ringed and named, with its Chinese name
-//    (NAIP) and frequency (points.txt).
+//    and frequency (points.txt). EuroScope's own ALT name label is suppressed (msgHook).
+//
+//  * Tower screens (Ground Radar display, ASR "JurinasFinal:ICAO"): a final approach view in the
+//    bottom right corner: the airport's arrival runways from the runway dialog, 15 NM of final with
+//    NM ticks, the aircraft on it with callsign, altitude (tens of metres) and ground speed (km/h).
 //
 //  * Tag items ALT / CFL / GS in units chosen per aircraft; click L/M/H for the Units menu.
 //
 // Commands (per radar screen, saved in the ASR):  .jsec  live sectors on/off   .jgnd  ground map on/off
-//                                                 .jhdo  arrival handover altitudes   .jstar  STARs
-//                                                 .jmap  map layer menu
+//                                                 .jstar  STARs   .jalt  STAR altitudes   .jmap  display settings
 //
 // Data files sit next to the DLL. Build: tools/plugin/build.bat (x86, MSVC).
 
@@ -43,6 +50,7 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <unordered_map>
 #include <vector>
 #include <functional>
+#include <commctrl.h>
 #include "EuroScopePlugIn.h"
 
 using namespace EuroScopePlugIn;
@@ -112,7 +120,6 @@ struct Sector {
     std::vector<std::vector<LL>> polys;
 };
 
-struct Handover { std::string icao; LL at; std::wstring text; };
 struct Proc {
     std::string icao, name;
     std::vector<std::string> rwys;  // empty: any runway
@@ -122,13 +129,16 @@ struct Proc {
     std::vector<LL> ends;           // where the STAR ends (its last fix per runway): an approach joins there
 };
 // one approach transition and its final segment to the MAP (apps.txt, from NavData)
-struct App { std::string icao, rwy, name; int prio; std::vector<std::pair<std::string, LL>> fixes; };
+struct App { std::string icao, rwy, name; int prio; std::vector<std::pair<std::string, LL>> fixes; std::vector<std::wstring> alts; };
 
 static std::vector<GAirport> g_ground;
 static std::vector<Sector> g_sectors;
-static std::vector<Handover> g_handover;
 static std::vector<Proc> g_procs;
 static std::vector<App> g_apps;
+// STAR altitude constraints (alts.txt, metres): "ICAO STAR FIX" -> (runway or "*", text); the STARs
+// listed there ("ICAO STAR"); and per fix over all STARs ("ICAO FIX"), for a STAR NavData names otherwise
+static std::map<std::string, std::vector<std::pair<std::string, std::wstring>>> g_alts, g_altsFix;
+static std::set<std::string> g_altStars;
 static std::map<std::string, std::unique_ptr<FirMap>> g_maps;
 class Type;
 static std::unique_ptr<Type> g_type;  // released before GDI+ shuts down
@@ -203,6 +213,13 @@ public:
         float cx = left ? at.X + s->halfW : at.X;
         g.DrawImage(s->bmp.get(), (INT)lroundf(cx - s->ox), (INT)lroundf(at.Y - s->oy), s->w, s->h);
     }
+
+    // the drawn width of a label (its rendered sprite, so it is cached for the draw that follows)
+    float width(const std::wstring& text, float size, G::Color fg) {
+        const Sprite* s = text.empty() ? nullptr : sprite(text, size, fg, G::Color(0, 0, 0, 0));
+        return s ? s->halfW * 2 : 0;
+    }
+    G::Color halo() const { return halo_; }
 
     void clear() { sprites_.clear(); }
     void setHalo(G::Color c) { halo_ = c; sprites_.clear(); }
@@ -447,22 +464,6 @@ static void loadSectors(const std::string& path) {
     }
 }
 
-// arrival handover altitudes: H icao lat,lon text ("FIX ARR A>B 5100M | ARR ..." -> one line each)
-static void loadHandover(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    std::string l;
-    while (std::getline(f, l)) {
-        if (!l.empty() && l.back() == '\r') l.pop_back();
-        auto t = split(l, '\t');
-        if (t.size() < 4 || t[0] != "H") continue;
-        auto p = parsePts(t[2]);
-        if (p.empty()) continue;
-        std::string s = t[3];
-        for (size_t k; (k = s.find(" | ")) != std::string::npos; ) s.replace(k, 3, "\n");
-        g_handover.push_back({ t[1], p[0], widen(s) });
-    }
-}
-
 // STARs: P icao name runways colour | L lat,lon;... | X lat,lon text
 static void loadProcs(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
@@ -514,12 +515,29 @@ static void loadApps(const std::string& path) {
             auto pt = parsePts(w.substr(c + 1));
             if (!pt.empty()) a.fixes.push_back({ w.substr(0, c), pt[0] });
         }
+        auto al = t.size() > 6 ? split(t[6], ';') : std::vector<std::string>();
+        if (al.size() != a.fixes.size()) al.assign(a.fixes.size(), "-");
+        for (auto& x : al) a.alts.push_back(x == "-" ? L"" : widen(x));
         if (a.fixes.size() >= 2) g_apps.push_back(std::move(a));
     }
 }
 
+// STAR altitude constraints: C icao star rwy fix text
+static void loadAlts(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::string l;
+    while (std::getline(f, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        auto t = split(l, '\t');
+        if (t.size() < 6 || t[0] != "C") continue;
+        g_alts[t[1] + " " + t[2] + " " + t[4]].push_back({ t[3], widen(t[5]) });
+        g_altsFix[t[1] + " " + t[4]].push_back({ t[3], widen(t[5]) });
+        g_altStars.insert(t[1] + " " + t[2]);
+    }
+}
+
 // ALT-hover points: P kind ident lat lon chinese-name frequency  (kind V VOR, N NDB, F fix, A airport;
-// written by the build from the sector files, Chinese names from NAIP; "-" = none)
+// written by the build from the sector files, Chinese names from the Chinese AIP; "-" = none)
 struct NamedPoint { double lat, lon; char kind; std::wstring text; };
 static std::vector<NamedPoint> g_points;
 static void loadPoints(const std::string& path) {
@@ -639,37 +657,64 @@ static LRESULT CALLBACK cbtHook(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(g_cbtHook, code, w, l);
 }
 
+// Left ALT is the plugin's hover key (drawHover, read with GetAsyncKeyState). EuroScope names the
+// point under the mouse on ALT too, which put a second name next to ours: it learns of ALT only
+// from the key messages (it never reads the key state), so the bare left-ALT messages are dropped
+// before it sees them. Right ALT, and ALT+key combinations (Alt+F4: the other key's message keeps
+// its ALT bit), are untouched.
+static HHOOK g_msgHook = nullptr;
+static LRESULT CALLBACK msgHook(int code, WPARAM w, LPARAM l) {
+    if (code == HC_ACTION) {
+        MSG* m = (MSG*)l;
+        bool key = m->message == WM_SYSKEYDOWN || m->message == WM_SYSKEYUP ||
+                   m->message == WM_KEYDOWN || m->message == WM_KEYUP;
+        if (key && m->wParam == VK_MENU && !(m->lParam & (1 << 24))) m->message = WM_NULL;
+    }
+    return CallNextHookEx(g_msgHook, code, w, l);
+}
+
 // ------------------------------------------------------------------ screen
+class Screen;
+static void dlgOpen(Screen* s);       // the Display Settings window (after the Screen class)
+static void dlgUpdate(Screen* s, bool rebuild);
+static void dlgClosed(Screen* s);
+
 class Screen : public CRadarScreen {
 public:
-    bool sectors, ground, handover, stars;
+    bool sectors, ground, stars, alts = true;
     std::string fir;                 // whose maps/<FIR>.txt this screen draws
+    std::string finalIcao;           // tower screens: the airport of the final approach view
     std::set<std::string> on;        // ids of the open map layers
     const bool isGround;
-    explicit Screen(bool g) : sectors(!g), ground(true), handover(!g), stars(!g), isGround(g) {}
+    explicit Screen(bool g) : sectors(!g), ground(true), stars(!g), isGround(g) {}
 
     void OnAsrContentLoaded(bool) override {
         // defaults first: what an ASR does not say must not come over from the one shown before
-        sectors = handover = stars = !isGround;
+        sectors = stars = !isGround;
+        alts = true;
         ground = true;
         fir.clear();
+        finalIcao.clear();
         on.clear();
         const char* v;
         if ((v = GetDataFromAsr("JurinasStars")) && *v) stars = *v == '1';
+        if ((v = GetDataFromAsr("JurinasStarAlts")) && *v) alts = *v == '1';
         if ((v = GetDataFromAsr("JurinasSectors")) && *v) sectors = *v == '1';
         if ((v = GetDataFromAsr("JurinasGround")) && *v) ground = *v == '1';
-        if ((v = GetDataFromAsr("JurinasHandover")) && *v) handover = *v == '1';
         if ((v = GetDataFromAsr("JurinasFir")) && *v) fir = v;
+        if ((v = GetDataFromAsr("JurinasFinal")) && *v) finalIcao = v;
         if ((v = GetDataFromAsr("JurinasLayers"))) {
             on.clear();
             for (auto& id : split(v, ' ')) if (!id.empty()) on.insert(id);
         }
+        dlgUpdate(this, true);
     }
     void OnAsrContentToBeSaved() override {
         SaveDataToAsr("JurinasSectors", "Live sectors", sectors ? "1" : "0");
         SaveDataToAsr("JurinasGround", "Ground map", ground ? "1" : "0");
-        SaveDataToAsr("JurinasHandover", "Arrival handover altitudes", handover ? "1" : "0");
         SaveDataToAsr("JurinasStars", "STARs of active arrival runways", stars ? "1" : "0");
+        if (!finalIcao.empty()) SaveDataToAsr("JurinasFinal", "Final approach view airport", finalIcao.c_str());
+        SaveDataToAsr("JurinasStarAlts", "STAR altitude constraints", alts ? "1" : "0");
         if (!fir.empty()) {
             std::string ids;
             for (auto& id : on) ids += (ids.empty() ? "" : " ") + id;
@@ -677,86 +722,39 @@ public:
             SaveDataToAsr("JurinasLayers", "Open map layers", ids.c_str());
         }
     }
-    void OnAsrContentToBeClosed() override { delete this; }
+    void OnAsrContentToBeClosed() override { dlgClosed(this); delete this; }
 
     bool OnCompileCommand(const char* cmd) override {
         std::string c = cmd;
         for (auto& ch : c) ch = (char)tolower((unsigned char)ch);
-        if (c == ".jsec") { sectors = !sectors; RefreshMapContent(); return true; }
-        if (c == ".jgnd") { ground = !ground; RefreshMapContent(); return true; }
-        if (c == ".jhdo") { handover = !handover; RefreshMapContent(); return true; }
-        if (c == ".jstar") { stars = !stars; RefreshMapContent(); return true; }
-        if (c == ".jmap") { menuPath.clear(); RECT a = GetRadarArea(); a.left += 120; a.top += 80; a.right = a.left + 10; a.bottom = a.top + 10; openMenu(a); return true; }
+        bool* opt = c == ".jsec" ? &sectors : c == ".jgnd" ? &ground : c == ".jstar" ? &stars : c == ".jalt" ? &alts : nullptr;
+        if (opt) { *opt = !*opt; RefreshMapContent(); dlgUpdate(this, false); return true; }
+        if (c == ".jmap") { dlgOpen(this); return true; }
         return false;
     }
 
-    // ---- map layer menu (ASCII paths from the build): ACC / TMA / ENR / AD / Airports > ICAO > (procedure kind >) layer
-    static const int OBJ_MAPS = 7301, FN_MENU = 7302;
-    std::vector<std::string> menuPath;
-    struct Entry { std::string disp; int action; std::string arg; };  // action 0 back, 1 open node, 2 toggle id
-    std::vector<Entry> entries;
-    RECT menuArea{};
+    // the plugin's switches, as the Display Settings window shows them
+    static const int OPTIONS = 4;
+    bool& option(int i) { return i == 0 ? sectors : i == 1 ? ground : i == 2 ? stars : alts; }
 
-    static std::string acp(const std::string& utf8) {   // EuroScope menus are ANSI
-        std::wstring w = Store::widenUtf8(utf8);
-        int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-        std::string s(n, 0);
-        WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
-        return s;
+    static const int OBJ_MAPS = 7301, OBJ_ALTS = 7303;
+    void OnClickScreenObject(int type, const char*, POINT, RECT, int) override {
+        if (type == OBJ_ALTS) { alts = !alts; RefreshMapContent(); dlgUpdate(this, false); }
+        else if (type == OBJ_MAPS) dlgOpen(this);
     }
 
-    void openMenu(RECT area) {
-        FirMap* m = fir.empty() ? nullptr : loadMap(fir);
-        if (!m) return;
-        menuArea = area;
-        entries.clear();
-        std::string title = "Maps";
-        for (auto& p : menuPath) title += " > " + p;
-        GetPlugIn()->OpenPopupList(area, acp(title).c_str(), 1);
-        if (!menuPath.empty()) entries.push_back({ "<< Back", 0, "" });
-        std::vector<std::string> nodes;
-        std::vector<std::pair<std::string, std::string>> leaves;  // display, id
-        for (auto& y : m->layers) {
-            auto p = split(y.menu, '/');
-            if (p.size() <= menuPath.size() || !std::equal(menuPath.begin(), menuPath.end(), p.begin())) continue;
-            if (p.size() == menuPath.size() + 1) leaves.push_back({ p.back(), y.id });
-            else if (std::find(nodes.begin(), nodes.end(), p[menuPath.size()]) == nodes.end()) nodes.push_back(p[menuPath.size()]);
-        }
-        if (menuPath.size() == 1 && menuPath[0] == "Airports") std::sort(nodes.begin(), nodes.end());
-        for (auto& n : nodes) entries.push_back({ acp(n + "  >"), 1, n });
-        for (auto& l : leaves) entries.push_back({ acp(l.first), 2, l.second });
-        for (auto& e : entries)
-            GetPlugIn()->AddPopupListElement(e.disp.c_str(), "", FN_MENU, false,
-                                e.action == 2 ? (on.count(e.arg) ? POPUP_ELEMENT_CHECKED : POPUP_ELEMENT_UNCHECKED)
-                                              : POPUP_ELEMENT_NO_CHECKBOX);
-    }
-
-    void OnClickScreenObject(int type, const char*, POINT, RECT area, int) override {
-        if (type != OBJ_MAPS) return;
-        menuPath.clear();
-        openMenu(area);
-    }
-
-    void OnFunctionCall(int id, const char* item, POINT, RECT) override {
-        if (id != FN_MENU || !item) return;
-        auto e = std::find_if(entries.begin(), entries.end(), [&](const Entry& x) { return x.disp == item; });
-        if (e == entries.end()) return;
-        Entry pick = *e;
-        if (pick.action == 0 && !menuPath.empty()) menuPath.pop_back();
-        else if (pick.action == 1) menuPath.push_back(pick.arg);
-        else if (pick.action == 2) {
-            if (!on.erase(pick.arg)) on.insert(pick.arg);
-            RefreshMapContent();
-        }
-        openMenu(menuArea);
-    }
-
+    // top right: MAPS (Display Settings window) and, left of it, ALT (STAR altitude constraints on/off; dimmed when off)
     void drawMenuButton(G::Graphics& g, Type& type, const RECT& r) {
-        if (fir.empty()) return;
+        const G::Color TXT = col("ButtonText", G::Color(255, 200, 214, 222)), PLATE = col("ButtonPlate", G::Color(215, 22, 26, 30));
         G::PointF at((float)r.right - 46, (float)r.top + 16);
-        type.draw(g, L"MAPS", at, 11.5f, col("ButtonText", G::Color(255, 200, 214, 222)), col("ButtonPlate", G::Color(215, 22, 26, 30)));
-        RECT b = { (LONG)at.X - 26, (LONG)at.Y - 11, (LONG)at.X + 26, (LONG)at.Y + 11 };
-        AddScreenObject(OBJ_MAPS, "MAPS", b, false, "Map layers");
+        type.draw(g, L"MAPS", at, 11.5f, TXT, PLATE);
+        RECT mb = { (LONG)at.X - 26, (LONG)at.Y - 11, (LONG)at.X + 26, (LONG)at.Y + 11 };
+        AddScreenObject(OBJ_MAPS, "MAPS", mb, false, "Display settings");
+        if (!stars) return;
+        G::PointF ab(at.X - 52, at.Y);
+        type.draw(g, L"ALT", ab, 11.5f, alts ? TXT : G::Color(110, TXT.GetR(), TXT.GetG(), TXT.GetB()), PLATE);
+        RECT b = { (LONG)ab.X - 18, (LONG)ab.Y - 11, (LONG)ab.X + 18, (LONG)ab.Y + 11 };
+        AddScreenObject(OBJ_ALTS, "ALT", b, false, "STAR altitude constraints on/off");
     }
 
     // what is set active in EuroScope's runway dialog: airports (for arrival or departure), the
@@ -807,6 +805,106 @@ public:
 
     // extended centrelines of the active runway ends, as EuroScope draws them: 10 NM out from the
     // threshold, ticks on both sides every NM and longer ones every 5 NM
+    // Final approach view, bottom right of a tower screen: the runway at the right, the approach
+    // coming in from the left, 15 NM of final. Frame: the first arrival runway end of finalIcao
+    // ticked in the runway dialog; other arrival ends of the airport (parallels) in the same frame.
+    void drawFinal(G::Graphics& g, Type& type, const RECT& r) {
+        if (finalIcao.empty()) return;
+        const float W = 380, H = 210, M = 10;
+        if (r.right - r.left < W * 2 || r.bottom - r.top < H * 2) return;   // a small window: no room
+        G::RectF box(r.right - W - M, r.bottom - H - M, W, H);
+        const G::Color INK = col("LabelText", G::Color(255, 240, 240, 240)), DIM(255, 150, 150, 150);
+        G::SolidBrush bg(col("LabelPlate", G::Color(215, 38, 38, 38)));
+        G::Pen edge(col("ButtonEdge", G::Color(255, 127, 127, 127)), 1.0f);
+        g.FillRectangle(&bg, box);
+        g.DrawRectangle(&edge, box);
+
+        std::vector<RwyEnd> ends;
+        std::string names;
+        CPlugIn* pl = GetPlugIn();
+        for (CSectorElement e = pl->SectorFileElementSelectFirst(SECTOR_ELEMENT_RUNWAY); e.IsValid();
+             e = pl->SectorFileElementSelectNext(e, SECTOR_ELEMENT_RUNWAY)) {
+            if (firstWord(e.GetAirportName()) != finalIcao) continue;
+            CPosition p0, p1;
+            if (!e.GetPosition(&p0, 0) || !e.GetPosition(&p1, 1)) continue;
+            for (int i = 0; i < 2; i++)
+                if (e.IsElementActive(false, i)) {
+                    std::string n = firstWord(e.GetRunwayName(i));
+                    ends.push_back({ n, i ? p1 : p0, i ? p0 : p1 });
+                    names += " " + n;
+                }
+        }
+        type.draw(g, widen("FINAL " + finalIcao + names), G::PointF(box.X + 8, box.Y + 11), 10.5f, INK,
+                  G::Color(0, 0, 0, 0), true);
+        if (ends.empty()) {
+            type.draw(g, L"no arrival runway set", G::PointF(box.X + W / 2, box.Y + H / 2), 10.5f, DIM, G::Color(0, 0, 0, 0));
+            return;
+        }
+        // flat NM plane at the first threshold: east x, north y; u points out along the final
+        const RwyEnd& e0 = ends[0];
+        double lat0 = e0.thr.m_Latitude, lon0 = e0.thr.m_Longitude, k = cos(lat0 * 3.14159265358979 / 180);
+        auto plane = [&](const CPosition& q) {
+            return std::make_pair((q.m_Longitude - lon0) * 60 * k, (q.m_Latitude - lat0) * 60);
+        };
+        auto ov = plane(e0.other);
+        double n = sqrt(ov.first * ov.first + ov.second * ov.second);
+        if (n < 0.05) return;
+        double ux = -ov.first / n, uy = -ov.second / n;
+        const double RANGE = 15;   // NM of final shown
+        const float thrX = box.X + W - 46, midY = box.Y + H / 2 + 8;
+        const float S = (float)((W - 46 - 14) / RANGE);   // px per NM
+        // along the final (NM out from the threshold) and across it (NM right of the approach course)
+        auto screen = [&](const CPosition& q) {
+            auto v = plane(q);
+            double along = v.first * ux + v.second * uy, right = v.first * -uy + v.second * ux;
+            return G::PointF(thrX - (float)(along * S), midY + (float)(right * S));
+        };
+        g.SetClip(box);
+        G::Pen cl(col("Centreline", G::Color(255, 112, 112, 112)), 1.0f), rw(G::Color(255, 200, 200, 200), 3.0f);
+        for (auto& e : ends) {
+            G::PointF t = screen(e.thr), o = screen(e.other);
+            g.DrawLine(&rw, t, o);
+            // this end's own final: its threshold and the point RANGE NM out
+            auto tv = plane(e.thr), xv = plane(e.other);
+            double dx = tv.first - xv.first, dy = tv.second - xv.second, m = sqrt(dx * dx + dy * dy);
+            if (m < 0.05) continue;
+            dx /= m; dy /= m;
+            auto out = [&](double d) {
+                CPosition q;
+                q.m_Latitude = lat0 + (tv.second + dy * d) / 60;
+                q.m_Longitude = lon0 + (tv.first + dx * d) / 60 / k;
+                return screen(q);
+            };
+            g.DrawLine(&cl, t, out(RANGE));
+            for (int i = 1; i <= RANGE; i++) {
+                G::PointF a = out(i);
+                float h = i % 5 ? 3.0f : 6.0f;
+                g.DrawLine(&cl, a.X, a.Y - h, a.X, a.Y + h);
+                if (i % 5 == 0 && &e == &ends[0])
+                    type.draw(g, std::to_wstring(i), G::PointF(a.X, a.Y + 14), 9.5f, DIM, G::Color(0, 0, 0, 0));
+            }
+        }
+        // aircraft: airborne or rolling, inside the view
+        for (CRadarTarget rt = pl->RadarTargetSelectFirst(); rt.IsValid(); rt = pl->RadarTargetSelectNext(rt)) {
+            CRadarTargetPositionData pos = rt.GetPosition();
+            if (!pos.IsValid() || rt.GetGS() < 40) continue;
+            G::PointF a = screen(pos.GetPosition());
+            if (a.X < box.X + 4 || a.X > box.X + W - 4 || a.Y < box.Y + 20 || a.Y > box.Y + H - 4) continue;
+            CFlightPlan fp = rt.GetCorrelatedFlightPlan();
+            bool mine = fp.IsValid() && finalIcao == fp.GetFlightPlanData().GetDestination();
+            G::Color c = mine ? INK : DIM;
+            G::SolidBrush dot(c);
+            g.FillRectangle(&dot, a.X - 2.5f, a.Y - 2.5f, 5.0f, 5.0f);
+            int ft = pos.GetPressureAltitude();
+            wchar_t lb[64];
+            swprintf(lb, 64, L"%S\n%04d %d", rt.GetCallsign(), (int)lround(ft * 0.3048 / 10),
+                     (int)lround(rt.GetGS() * 1.852 / 10) * 10);
+            type.draw(g, lb, G::PointF(a.X + 6, a.Y - 14), 9.5f, c, G::Color(0, 0, 0, 0), true);
+        }
+        RECT rr = r;
+        g.SetClip(G::Rect(rr.left, rr.top, rr.right - rr.left, rr.bottom - rr.top));
+    }
+
     void drawCentrelines(G::Graphics& g, const std::vector<RwyEnd>& ends) {
         if (ends.empty()) return;
         G::Pen pen(col("Centreline", G::Color(255, 112, 112, 112)), 1.0f);
@@ -827,9 +925,65 @@ public:
         }
     }
 
-    // STARs of the runways active for arrival, with their fix names and, at the entry fix, the STAR names
-    void drawStars(G::Graphics& g, Type& type, const Arrivals& act) {
-        std::map<std::pair<long, long>, std::pair<LL, std::wstring>> fixes, entries;
+    // STARs and their approaches are drawn only up to this view width (NM), their fix names up to the
+    // second; wider, the names of a busy airport pile up into one block
+    static constexpr double STAR_MAX_NM = 600, STAR_FIX_NAMES_NM = 450;
+
+    // STARs of the runways active for arrival, with their fix names (`names`); the STARs' own names
+    // are not drawn
+    // Altitude constraints as on the charts, under the fix name: a line under the level is at or
+    // above it, a line over it at or below, both lines at. Several ("≥900/≤1500": a window, or
+    // different STARs) stack, the highest on top. `at`: left end of the first row's centre line.
+    void drawAlts(G::Graphics& g, Type& type, const std::wstring& alts, G::PointF at, G::Color ink) {
+        struct Row { int v; std::wstring t; bool over, under; };
+        std::vector<Row> rows;
+        for (size_t i = 0, j; i <= alts.size(); i = j + 1) {
+            j = alts.find(L'/', i);
+            if (j == std::wstring::npos) j = alts.size();
+            std::wstring w = alts.substr(i, j - i);
+            if (w.empty()) continue;
+            bool ge = w[0] == L'\u2265', le = w[0] == L'\u2264';
+            std::wstring t = (ge || le) ? w.substr(1) : w;
+            Row r{ _wtoi(t.c_str()), t, !ge, !le };
+            if (std::none_of(rows.begin(), rows.end(), [&](const Row& x) { return x.t == r.t && x.over == r.over && x.under == r.under; }))
+                rows.push_back(r);
+        }
+        std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.v > b.v; });
+        const float SIZE = 10.0f, ROW = 15.0f, GAP = 6.5f;   // GAP: centre to line
+        G::Pen halo(type.halo(), 3.2f), pen(ink, 1.3f);
+        for (size_t k = 0; k < rows.size(); k++) {
+            G::PointF c(at.X, at.Y + ROW * k);
+            float w = type.width(rows[k].t, SIZE, ink);
+            for (int pass = 0; pass < 2; pass++)
+                for (int side = 0; side < 2; side++) {
+                    if (!(side ? rows[k].under : rows[k].over)) continue;
+                    float y = std::round(c.Y + (side ? GAP : -GAP)) + 0.5f;
+                    g.DrawLine(pass ? &pen : &halo, c.X - 1, y, c.X + w + 1, y);
+                }
+            type.draw(g, rows[k].t, c, SIZE, ink, G::Color(0, 0, 0, 0), true);
+        }
+    }
+
+    void drawStars(G::Graphics& g, Type& type, const Arrivals& act, bool names) {
+        struct Fix { LL at; std::wstring name, alt; };
+        std::map<std::pair<long, long>, Fix> fixes;
+        // a STAR fix's constraints for the runways in use (all of the airport's when none is ticked)
+        // what the STAR drawn says at a fix (GUVBA: >=4200 on GUVB4E, >=6000 on GUVB7X)
+        auto starAlt = [&](const Proc& p, const std::wstring& name) {
+            std::wstring o;
+            const std::string& icao = p.icao;
+            std::string fix(name.begin(), name.end());
+            bool own = g_altStars.count(icao + " " + p.name) > 0;
+            auto& m = own ? g_alts : g_altsFix;
+            auto it = m.find(own ? icao + " " + p.name + " " + fix : icao + " " + fix);
+            if (it == m.end()) return o;
+            std::set<std::wstring> seen;
+            for (auto& c : it->second) {
+                if (c.first != "*" && act.withRunways.count(icao) && !act.runways.count(icao + " " + c.first)) continue;
+                if (seen.insert(c.second).second) o += (o.empty() ? L"" : L"/") + c.second;
+            }
+            return o;
+        };
         auto cell = [](const LL& p) { return std::make_pair(lround(p.lat * 1e4), lround(p.lon * 1e4)); };
         std::set<std::pair<const App*, size_t>> joined;
         for (auto& p : g_procs) {
@@ -848,7 +1002,13 @@ public:
                 for (auto& q : line) buf.push_back(px(q.lat, q.lon));
                 g.DrawLines(&pen, buf.data(), (INT)buf.size());
             }
-            for (auto& lb : p.labels) fixes.emplace(cell(lb.first), lb);
+            for (auto& lb : p.labels) {
+                std::wstring a = alts ? starAlt(p, lb.second) : L"";
+                auto it = fixes.find(cell(lb.first));
+                if (it == fixes.end()) fixes[cell(lb.first)] = { lb.first, lb.second, a };
+                // two STARs drawn through one fix: both their restrictions (drawAlts drops repeats)
+                else if (!a.empty()) it->second.alt += (it->second.alt.empty() ? L"" : L"/") + a;
+            }
             // runways ticked for arrival: the STAR runs on into that runway's approach from the fix it
             // ends at (the IAF, or wherever it meets the approach), ILS before LOC, RNP, VOR, NDB
             if (act.withRunways.count(p.icao))
@@ -873,11 +1033,6 @@ public:
                         if (best) joined.insert({ best, from });
                     }
                 }
-            if (!p.lines.empty()) {
-                auto& e = entries[cell(p.lines[0][0])];
-                e.first = p.lines[0][0];
-                e.second += (e.second.empty() ? L"" : L" ") + widen(p.name);
-            }
         }
         {
             G::Color c = col("ProcApp", G::Color(255, 158, 210, 253));
@@ -890,38 +1045,24 @@ public:
                     const auto& f = j.first->fixes[k];
                     buf.push_back(px(f.second.lat, f.second.lon));
                     // fix names along the way; the runway threshold is not named
-                    if (k > j.second && f.first.compare(0, 2, "RW") != 0)
-                        fixes.emplace(cell(f.second), std::make_pair(f.second, widen(f.first)));
+                    if (k > j.second && f.first.compare(0, 2, "RW") != 0) {
+                        auto it = fixes.find(cell(f.second));
+                        if (it == fixes.end()) fixes[cell(f.second)] = { f.second, widen(f.first), alts ? j.first->alts[k] : L"" };
+                        else if (alts && it->second.alt.empty()) it->second.alt = j.first->alts[k];
+                    }
                 }
                 g.DrawLines(&pen, buf.data(), (INT)buf.size());
             }
         }
-        const G::Color FIX = col("ProcFix", G::Color(255, 196, 204, 212)), NAME = col("ProcName", G::Color(255, 150, 200, 170));
+        const G::Color FIX = col("ProcFix", G::Color(255, 196, 204, 212));
         G::SolidBrush dot(G::Color(230, FIX.GetR(), FIX.GetG(), FIX.GetB()));
+        const G::Color ALT = col("ProcAlt", G::Color(255, 255, 214, 150));
         for (auto& f : fixes) {
-            G::PointF p = px(f.second.first.lat, f.second.first.lon);
+            G::PointF p = px(f.second.at.lat, f.second.at.lon);
             g.FillEllipse(&dot, p.X - 2.0f, p.Y - 2.0f, 4.0f, 4.0f);
-            type.draw(g, f.second.second, G::PointF(p.X + 6, p.Y - 7), 10.5f, FIX, G::Color(0, 0, 0, 0), true);
-        }
-        for (auto& e : entries) {
-            G::PointF p = px(e.second.first.lat, e.second.first.lon);
-            type.draw(g, e.second.second, G::PointF(p.X + 6, p.Y + 7), 10.5f, NAME, G::Color(0, 0, 0, 0), true);
-        }
-    }
-
-    void drawHandover(G::Graphics& g, Type& type, const RECT& view, const Arrivals& arr) {
-        if (g_handover.empty()) return;
-        const auto& act = arr.airports;
-        if (act.empty()) return;
-        const G::Color INK = col("Handover", G::Color(255, 168, 196, 208)), DOT(255, 127, 154, 166);
-        G::SolidBrush dot(DOT);
-        for (auto& h : g_handover) {
-            if (!act.count(h.icao)) continue;
-            G::PointF p = px(h.at.lat, h.at.lon);
-            if (p.X < view.left - 200 || p.X > view.right + 200 || p.Y < view.top - 60 || p.Y > view.bottom + 60) continue;
-            g.FillEllipse(&dot, p.X - 2.5f, p.Y - 2.5f, 5.0f, 5.0f);
-            int lines = 1 + (int)std::count(h.text.begin(), h.text.end(), L'\n');
-            type.draw(g, h.text, G::PointF(p.X, p.Y + 9 + 7.5f * lines), 11.5f, INK, G::Color(0, 0, 0, 0));
+            if (!names) continue;
+            type.draw(g, f.second.name, G::PointF(p.X + 6, p.Y - 7), 10.5f, FIX, G::Color(0, 0, 0, 0), true);
+            if (!f.second.alt.empty()) drawAlts(g, type, f.second.alt, G::PointF(p.X + 6, p.Y + 7), ALT);
         }
     }
 
@@ -1028,7 +1169,12 @@ public:
         g.SetInterpolationMode(G::InterpolationModeNearestNeighbor);  // labels are copied 1:1
         RECT r = GetRadarArea();
         g.SetClip(G::Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
-        if (phase == REFRESH_PHASE_AFTER_LISTS) { drawMenuButton(g, type, r); drawHover(g, type, r); return; }
+        if (phase == REFRESH_PHASE_AFTER_LISTS) {
+            drawFinal(g, type, r);
+            drawMenuButton(g, type, r);
+            drawHover(g, type, r);
+            return;
+        }
         // where the background was drawn: a pan moves this point, see drawPanStrips
         bbAnchor = ConvertCoordFromPixelToPosition(POINT{ (r.left + r.right) / 2, (r.top + r.bottom) / 2 });
         bbAt = px(bbAnchor.m_Latitude, bbAnchor.m_Longitude);
@@ -1122,11 +1268,7 @@ public:
         drawMap(g, type, nm, ld, ru);
         drawCentrelines(g, activeEnds());
         mark(3);
-        if ((handover || stars) && nm > 8) {
-            Arrivals act = arrivals();
-            if (stars) drawStars(g, type, act);
-            if (handover) drawHandover(g, type, r, act);
-        }
+        if (stars && nm > 8 && nm <= STAR_MAX_NM) drawStars(g, type, arrivals(), nm <= STAR_FIX_NAMES_NM);
         mark(4);
     }
 
@@ -1137,7 +1279,7 @@ public:
         std::string s;
         if (sectors)
             for (auto& h : holders()) s += h.key + ":" + std::to_string(h.khz) + (h.me ? "*" : "") + ";";
-        if (handover || stars) {
+        if (stars) {
             Arrivals a = arrivals();
             s += "|";
             for (auto& x : a.airports) s += x + ";";
@@ -1572,6 +1714,258 @@ public:
     }
 };
 
+// ------------------------------------------------------------------ Display Settings window
+// MAPS / .jmap: a window like EuroScope's own display settings dialog, for what the plugin draws.
+// A filter on top (matches the English path and the vatSys Chinese name: "ZSSS", "STAR", "跑道"),
+// then a tree with checkboxes: the plugin's switches, then the FIR's map layers by group
+// (ACC / TMA / ENR / AD / Airports > ICAO > ...). A group's box sets everything under it; it shows
+// ticked when all of it is on. Changes show at once on the screen the window was opened from.
+static HMODULE g_hmod = nullptr;
+static HWND g_dlg = nullptr, g_dlgTree = nullptr, g_dlgFilter = nullptr;
+static HFONT g_dlgFont = nullptr;
+static Screen* g_dlgScreen = nullptr;
+static const wchar_t* DLG_CLASS = L"JurinasSectorDisplaySettings";
+enum { DLG_FILTER = 101, DLG_TREE = 102, WM_DLG_TOGGLE = WM_APP + 1 };
+struct DNode { int kind; std::string id; int opt; std::vector<int> leaves; };  // kind 0 group, 1 layer, 2 switch
+static std::vector<DNode> g_dnodes;   // tree item lParam = index
+
+static std::wstring lowerW(std::wstring w) { CharLowerBuffW(&w[0], (DWORD)w.size()); return w; }
+
+static bool dlgGet(const DNode& n) {
+    return n.kind == 1 ? g_dlgScreen->on.count(n.id) > 0 : g_dlgScreen->option(n.opt);
+}
+static void dlgSet(const DNode& n, bool v) {
+    if (n.kind == 2) g_dlgScreen->option(n.opt) = v;
+    else if (v) g_dlgScreen->on.insert(n.id);
+    else g_dlgScreen->on.erase(n.id);
+}
+static bool dlgOn(int idx) {
+    const DNode& n = g_dnodes[idx];
+    if (n.kind != 0) return dlgGet(n);
+    if (n.leaves.empty()) return false;
+    for (int l : n.leaves) if (!dlgGet(g_dnodes[l])) return false;
+    return true;
+}
+static void dlgChecks(HTREEITEM h) {
+    for (; h; h = TreeView_GetNextSibling(g_dlgTree, h)) {
+        TVITEMW it{};
+        it.mask = TVIF_PARAM | TVIF_HANDLE;
+        it.hItem = h;
+        TreeView_GetItem(g_dlgTree, &it);
+        TreeView_SetItemState(g_dlgTree, h, INDEXTOSTATEIMAGEMASK(dlgOn((int)it.lParam) ? 2 : 1), TVIS_STATEIMAGEMASK);
+        dlgChecks(TreeView_GetChild(g_dlgTree, h));
+    }
+}
+
+static void dlgBuild() {
+    Screen* s = g_dlgScreen;
+    FirMap* m = s->fir.empty() ? nullptr : loadMap(s->fir);
+    std::wstring title = L"JurinasSector Display Settings" + (s->fir.empty() ? L"" : L" · " + widen(s->fir));
+    SetWindowTextW(g_dlg, title.c_str());
+    wchar_t fb[128] = { 0 };
+    GetWindowTextW(g_dlgFilter, fb, 128);
+    std::wstring f = lowerW(fb);
+    SendMessageW(g_dlgTree, WM_SETREDRAW, FALSE, 0);
+    TreeView_DeleteAllItems(g_dlgTree);
+    g_dnodes.clear();
+    auto add = [&](HTREEITEM parent, const std::wstring& text, DNode n, bool sorted) {
+        g_dnodes.push_back(std::move(n));
+        TVINSERTSTRUCTW is{};
+        is.hParent = parent;
+        is.hInsertAfter = sorted ? TVI_SORT : TVI_LAST;
+        is.item.mask = TVIF_TEXT | TVIF_PARAM;
+        is.item.pszText = (LPWSTR)text.c_str();
+        is.item.lParam = (LPARAM)(g_dnodes.size() - 1);
+        return (HTREEITEM)SendMessageW(g_dlgTree, TVM_INSERTITEMW, 0, (LPARAM)&is);
+    };
+    std::vector<HTREEITEM> groups;
+    // the plugin's switches
+    static const wchar_t* OPT[Screen::OPTIONS] = { L"Live sectors (own airspace lit)  实时扇区",
+        L"Ground map  地面图", L"STARs of active runways  进场程序",
+        L"STAR altitude constraints  进场限制高度" };
+    int og = -1;
+    HTREEITEM oh = nullptr;
+    for (int i = 0; i < Screen::OPTIONS; i++) {
+        if (!f.empty() && lowerW(OPT[i]).find(f) == std::wstring::npos) continue;
+        if (!oh) { oh = add(TVI_ROOT, L"Plugin  插件", DNode{ 0, "", 0, {} }, false); og = (int)g_dnodes.size() - 1; groups.push_back(oh); }
+        add(oh, OPT[i], DNode{ 2, "", i, {} }, false);
+        g_dnodes[og].leaves.push_back((int)g_dnodes.size() - 1);
+    }
+    // map layers: menu path "AD/Runways", vatSys name "AD 机场/跑道"
+    std::map<std::string, std::pair<HTREEITEM, int>> node;   // group path -> item, node index
+    if (m)
+        for (auto& y : m->layers) {
+            std::wstring name = widen(y.name), path = widen(y.menu);
+            if (!f.empty() && lowerW(path + L" " + name).find(f) == std::wstring::npos) continue;
+            auto parts = split(y.menu, '/');
+            if (parts.empty()) continue;
+            HTREEITEM parent = TVI_ROOT;
+            std::vector<int> chain;
+            std::string key;
+            for (size_t k = 0; k + 1 < parts.size(); k++) {
+                key += (k ? "/" : "") + parts[k];
+                auto it = node.find(key);
+                if (it == node.end()) {
+                    HTREEITEM h = add(parent, widen(parts[k]), DNode{ 0, "", 0, {} }, key.rfind("Airports/", 0) == 0);
+                    it = node.emplace(key, std::make_pair(h, (int)g_dnodes.size() - 1)).first;
+                    groups.push_back(h);
+                }
+                parent = it->second.first;
+                chain.push_back(it->second.second);
+            }
+            // the vatSys name's last part beside the English one, when it says something else
+            std::wstring text = widen(parts.back());
+            size_t sl = name.find_last_of(L'/');
+            std::wstring zh = sl == std::wstring::npos ? name : name.substr(sl + 1);
+            bool ascii = std::all_of(zh.begin(), zh.end(), [](wchar_t c) { return c < 128; });
+            if (!zh.empty() && !ascii) text += L"  " + zh;
+            add(parent, text, DNode{ 1, y.id, 0, {} }, false);
+            for (int c : chain) g_dnodes[c].leaves.push_back((int)g_dnodes.size() - 1);
+        }
+    dlgChecks(TreeView_GetRoot(g_dlgTree));
+    // filtering: everything found is shown; otherwise the plugin's switches open, the rest closed
+    if (!f.empty()) for (HTREEITEM h : groups) TreeView_Expand(g_dlgTree, h, TVE_EXPAND);
+    else if (oh) TreeView_Expand(g_dlgTree, oh, TVE_EXPAND);
+    SendMessageW(g_dlgTree, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g_dlgTree, nullptr, TRUE);
+}
+
+static void dlgToggle(HTREEITEM h) {
+    if (!h || !g_dlgScreen) return;
+    TVITEMW it{};
+    it.mask = TVIF_PARAM | TVIF_HANDLE;
+    it.hItem = h;
+    if (!TreeView_GetItem(g_dlgTree, &it) || it.lParam < 0 || it.lParam >= (LPARAM)g_dnodes.size()) return;
+    const DNode& n = g_dnodes[it.lParam];
+    bool v = !dlgOn((int)it.lParam);
+    if (n.kind == 0) for (int l : n.leaves) dlgSet(g_dnodes[l], v);
+    else dlgSet(n, v);
+    dlgChecks(TreeView_GetRoot(g_dlgTree));
+    g_dlgScreen->RefreshMapContent();
+}
+
+static void dlgLayout(HWND w) {
+    RECT c;
+    GetClientRect(w, &c);
+    MoveWindow(g_dlgFilter, 8, 8, c.right - 16, 24, TRUE);
+    MoveWindow(g_dlgTree, 8, 40, c.right - 16, c.bottom - 48, TRUE);
+}
+
+static LRESULT CALLBACK dlgProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_CREATE: {
+        HDC dc = GetDC(w);
+        g_dlgFont = CreateFontW(-MulDiv(9, GetDeviceCaps(dc, LOGPIXELSY), 72), 0, 0, 0, FW_NORMAL, 0, 0, 0,
+                                DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft YaHei UI");
+        ReleaseDC(w, dc);
+        g_dlgFilter = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                                      0, 0, 0, 0, w, (HMENU)DLG_FILTER, g_hmod, nullptr);
+        SendMessageW(g_dlgFilter, EM_SETCUEBANNER, TRUE, (LPARAM)L"Filter  筛选 (ZSSS, STAR, 跑道 ...)");
+        g_dlgTree = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"",
+                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS,
+                                    0, 0, 0, 0, w, (HMENU)DLG_TREE, g_hmod, nullptr);
+        // checkboxes set after creation, before the items: the documented way to get their images
+        SetWindowLongW(g_dlgTree, GWL_STYLE, GetWindowLongW(g_dlgTree, GWL_STYLE) | TVS_CHECKBOXES);
+        SendMessageW(g_dlgFilter, WM_SETFONT, (WPARAM)g_dlgFont, FALSE);
+        SendMessageW(g_dlgTree, WM_SETFONT, (WPARAM)g_dlgFont, FALSE);
+        dlgLayout(w);
+        return 0;
+    }
+    case WM_SIZE: dlgLayout(w); return 0;
+    case WM_GETMINMAXINFO: ((MINMAXINFO*)lp)->ptMinTrackSize = POINT{ 280, 240 }; return 0;
+    case WM_COMMAND:
+        if (LOWORD(wp) == DLG_FILTER && HIWORD(wp) == EN_CHANGE && g_dlgScreen) dlgBuild();
+        return 0;
+    case WM_NOTIFY: {
+        NMHDR* h = (NMHDR*)lp;
+        if (h->idFrom != DLG_TREE) break;
+        // the tree flips the box itself after these: the model is updated afterwards (posted) and
+        // sets every box, groups included
+        if (h->code == NM_CLICK) {
+            TVHITTESTINFO ht{};
+            DWORD pos = GetMessagePos();
+            ht.pt = POINT{ (short)LOWORD(pos), (short)HIWORD(pos) };
+            ScreenToClient(g_dlgTree, &ht.pt);
+            HTREEITEM it = TreeView_HitTest(g_dlgTree, &ht);
+            if (it && (ht.flags & TVHT_ONITEMSTATEICON)) PostMessageW(w, WM_DLG_TOGGLE, 0, (LPARAM)it);
+        } else if (h->code == NM_DBLCLK) {
+            // a double click on a layer's name toggles it too (on a group it opens the group)
+            HTREEITEM it = TreeView_GetSelection(g_dlgTree);
+            TVITEMW ti{};
+            ti.mask = TVIF_PARAM | TVIF_HANDLE;
+            ti.hItem = it;
+            if (it && TreeView_GetItem(g_dlgTree, &ti) && ti.lParam < (LPARAM)g_dnodes.size() && g_dnodes[ti.lParam].kind != 0)
+                PostMessageW(w, WM_DLG_TOGGLE, 0, (LPARAM)it);
+        } else if (h->code == TVN_KEYDOWN) {
+            WORD k = ((NMTVKEYDOWN*)lp)->wVKey;
+            if (k == VK_SPACE) PostMessageW(w, WM_DLG_TOGGLE, 0, (LPARAM)TreeView_GetSelection(g_dlgTree));
+            else if (k == VK_ESCAPE) PostMessageW(w, WM_CLOSE, 0, 0);
+        }
+        return 0;
+    }
+    case WM_DLG_TOGGLE: dlgToggle((HTREEITEM)lp); return 0;
+    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_DESTROY:
+        g_dlg = g_dlgTree = g_dlgFilter = nullptr;
+        g_dlgScreen = nullptr;
+        g_dnodes.clear();
+        if (g_dlgFont) DeleteObject(g_dlgFont);
+        g_dlgFont = nullptr;
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+
+static void dlgOpen(Screen* s) {
+    if (g_dlg && g_dlgScreen == s) {   // open already: to the front
+        ShowWindow(g_dlg, SW_SHOWNORMAL);
+        SetForegroundWindow(g_dlg);
+        return;
+    }
+    if (!g_dlg) {
+        static bool registered = false;
+        if (!registered) {
+            INITCOMMONCONTROLSEX ic{ sizeof ic, ICC_TREEVIEW_CLASSES };
+            InitCommonControlsEx(&ic);
+            WNDCLASSEXW wc{ sizeof wc };
+            wc.lpfnWndProc = dlgProc;
+            wc.hInstance = g_hmod;
+            wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+            wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+            wc.lpszClassName = DLG_CLASS;
+            registered = RegisterClassExW(&wc) != 0;
+        }
+        // beside the MAPS button (the mouse), inside the monitor
+        const int W = 380, H = 600;
+        POINT c;
+        GetCursorPos(&c);
+        MONITORINFO mi{ sizeof mi };
+        GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mi);
+        int x = std::max<int>(mi.rcWork.left, std::min<int>(c.x - W, mi.rcWork.right - W));
+        int y = std::max<int>(mi.rcWork.top, std::min<int>(c.y + 16, mi.rcWork.bottom - H));
+        HWND owner = GetActiveWindow();
+        if (owner) owner = GetAncestor(owner, GA_ROOTOWNER);
+        g_dlg = CreateWindowExW(WS_EX_TOOLWINDOW, DLG_CLASS, L"JurinasSector Display Settings",
+                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
+                                x, y, W, H, owner, nullptr, g_hmod, nullptr);
+        if (!g_dlg) return;
+    }
+    g_dlgScreen = s;
+    dlgBuild();
+    ShowWindow(g_dlg, SW_SHOWNORMAL);
+    SetForegroundWindow(g_dlg);
+    SetFocus(g_dlgFilter);
+}
+// the screen's switches or layers changed elsewhere (commands, ALT button, another ASR loaded)
+static void dlgUpdate(Screen* s, bool rebuild) {
+    if (!g_dlg || g_dlgScreen != s) return;
+    if (rebuild) dlgBuild();
+    else dlgChecks(TreeView_GetRoot(g_dlgTree));
+}
+static void dlgClosed(Screen* s) {
+    if (g_dlg && g_dlgScreen == s) DestroyWindow(g_dlg);
+}
+
 // ------------------------------------------------------------------ tag units
 // Altitude, CFL and ground speed tag items in units chosen per aircraft: a click on the wake
 // category (L/M/H) opens the Units menu, altitude and speed picked separately. Default metric, as
@@ -1697,15 +2091,16 @@ public:
         loadGround(g_dir + "ground.txt");
         loadSectors(g_dir + "sectors.txt");
         loadApps(g_dir + "apps.txt");
-        loadHandover(g_dir + "handover.txt");
         loadProcs(g_dir + "procs.txt");
+        loadAlts(g_dir + "alts.txt");
         loadColours(g_dir + "colours.txt");
         loadPoints(g_dir + "points.txt");
         g_cbtHook = SetWindowsHookExW(WH_CBT, cbtHook, nullptr, GetCurrentThreadId());
+        g_msgHook = SetWindowsHookExW(WH_GETMESSAGE, msgHook, nullptr, GetCurrentThreadId());
         char m[240];
-        snprintf(m, sizeof m, "ground map: %u airports, live sectors: %u, handover points: %u, STARs: %u. "
-                 "Commands: .jsec .jgnd .jhdo .jstar",
-                 (unsigned)g_ground.size(), (unsigned)g_sectors.size(), (unsigned)g_handover.size(), (unsigned)g_procs.size());
+        snprintf(m, sizeof m, "ground map: %u airports, live sectors: %u, STARs: %u. "
+                 "MAPS (top right) or .jmap: display settings. Commands: .jsec .jgnd .jstar .jalt",
+                 (unsigned)g_ground.size(), (unsigned)g_sectors.size(), (unsigned)g_procs.size());
         DisplayUserMessage("Message", NAME, m, false, false, false, false, false);
     }
     CRadarScreen* OnRadarScreenCreated(const char* name, bool, bool geo, bool, bool) override {
@@ -1722,6 +2117,7 @@ void __declspec(dllexport) EuroScopePlugInInit(CPlugIn** pp) {
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        (LPCSTR)&EuroScopePlugInInit, &h);
     GetModuleFileNameA(h, buf, MAX_PATH);
+    g_hmod = h;
     g_dir = buf;
     g_dir = g_dir.substr(0, g_dir.find_last_of("\\/") + 1);
     G::GdiplusStartupInput in;
@@ -1733,6 +2129,10 @@ void __declspec(dllexport) EuroScopePlugInExit(void) {
     // the hooks and window procedures live in this DLL: undo them before it is unloaded
     if (g_cbtHook) UnhookWindowsHookEx(g_cbtHook);
     g_cbtHook = nullptr;
+    if (g_msgHook) UnhookWindowsHookEx(g_msgHook);
+    g_msgHook = nullptr;
+    if (g_dlg) DestroyWindow(g_dlg);
+    UnregisterClassW(DLG_CLASS, g_hmod);
     delete g_plugin;
     g_type.reset();
     g_maps.clear();

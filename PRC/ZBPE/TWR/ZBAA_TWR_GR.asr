@@ -1,0 +1,26 @@
+DisplayTypeName:Ground Radar display
+DisplayTypeNeedRadarContent:0
+DisplayTypeGeoReferenced:1
+SECTORFILE:I:\ES\can-es-sector\PRC\ZBPE\ZBPE.sct
+SECTORTITLE:ZBPE.sct
+SHOWC:1
+SHOWSB:1
+BELOW:0
+ABOVE:0
+LEADER:-1
+SHOWLEADER:0
+TURNLEADER:0
+HISTORY_DOTS:0
+SIMULATION_MODE:4
+DISABLEPANNING:0
+DISABLEZOOMING:0
+DisplayRotation:-83.10000
+TAGFAMILY:CAN-sector
+WINDOWAREA:40.059603:116.541458:40.103584:116.650367
+PLUGIN:Ground Radar plugin:AirportElevation:116
+PLUGIN:Ground Radar plugin:AirportRadius:10
+PLUGIN:Ground Radar plugin:GroundMode:ZBAA
+PLUGIN:JurinasSector:JurinasFinal:ZBAA
+PLUGIN:JurinasSector:JurinasFir:ZBPE
+PLUGIN:JurinasSector:JurinasGround:1
+PLUGIN:JurinasSector:JurinasLayers:74ad31c1 3e5a9922 1e175483 f2971371 2f31b522 51c222f6 ffcb3d85 67d5a354 fec4a5f7 4bca92cd 555332fe e45780d4 6a94e4a8 c601ca64 4bafc6be

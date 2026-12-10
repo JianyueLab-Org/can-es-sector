@@ -11,7 +11,8 @@ Plugins	Plugin2Display1	Ground Radar display
 Plugins	Plugin3	\..\..\Data\Plugins\RDF\RDFPlugin.dll
 Plugins	Plugin3Display0	Standard ES radar screen
 Plugins	Plugin3Display1	Ground Radar display
-Plugins	Plugin4	\..\..\Data\Plugins\CANDiscord\CANDiscord.dll
+Plugins	Plugin4	\..\..\Data\Plugins\VCH\VCH.dll
+Plugins	Plugin5	\..\..\Data\Plugins\CANDiscord\CANDiscord.dll
 Settings	SettingsfileTAGS	\..\..\Data\Settings\Tag.txt
 Settings	SettingsfileSYMBOLOGY	\..\..\Data\Settings\Symbology.txt
 Settings	performance	\..\..\Data\Settings\AircraftPerformance.txt
@@ -38,7 +39,7 @@ Settings	SettingsfileTAXIIN	\..\..\Data\Settings\Lists.txt
 Settings	ipaddr	\..\..\ipaddr.txt
 ASRFastKeys	1	\ACC\ZYTX_CTR.asr
 ASRFastKeys	2	\APP\ZYTX_APP.asr
-ASRFastKeys	3	\TWR\ZYTX_TWR.asr
+ASRFastKeys	3	\TWR\ZYTX_TWR_GR.asr
 ASRFastKeys	4	\TWR\ZYTX_GND.asr
 ASRFastKeys	5	\ACC\ZYTX_N_CTR.asr
 ASRFastKeys	6	\ACC\ZYTX_S_CTR.asr

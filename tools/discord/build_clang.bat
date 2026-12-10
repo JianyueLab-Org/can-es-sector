@@ -5,6 +5,7 @@ REM VisualCppTools.Community.VS2017Layout + the Windows 10/11 SDK. Close EuroSco
 REM Paths overridable: LLVM, VCDIR (the package's lib\native), SDKDIR, SDKVER.
 setlocal
 cd /d "%~dp0"
+tasklist /fi "imagename eq EuroScope.exe" 2>nul | find /i "EuroScope.exe" >nul && (echo [x] EuroScope is running: close it first & exit /b 1)
 if not defined LLVM set "LLVM=C:\Program Files\LLVM\bin"
 if not defined VCDIR set "VCDIR=C:\msvc-portable\vc1411\lib\native"
 if not defined SDKDIR set "SDKDIR=C:\Program Files (x86)\Windows Kits\10"
