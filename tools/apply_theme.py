@@ -128,7 +128,7 @@ SYM = {
     "Metar:normal": "text", "Metar:modified": "orange", "Metar:timeout": "taxi",
     "Other:distance line": "sand", "Other:distance values": "sand", "Other:freetext": "text",
     "Other:range rings": "l4", "Other:plane range rings": "l5",
-    "Other:list title bar": "white", "Other:list header": "ui_dim",
+    "Other:list title bar": "white", "Other:list header": "white",  # list background is transparent: header over the mid-grey map
     "Other:normal menu item": "text", "Other:disabled menu item": "aerodrome",
     "Transitions:transition grid": "ground",
     "Chat:text": "text", "Chat:background": "panel", "Chat:name normal": "ui_dim", "Chat:name unread": "orange",

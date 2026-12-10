@@ -1,6 +1,6 @@
 // JurinasSector - EuroScope plugin for CAN-sector.
 //
-//  * Ground map: draws ground.txt (built by tools/build_es.py from ground.json/style.json and
+//  * Ground map: draws ground/<ICAO>.xml (built by tools/build_es.py from ground.json/style.json and
 //    vatSys Ground.xml) with real alpha and anti-aliasing, below the targets.
 //  * Live sectors: finds who holds each vatSys sector, the way vatSys
 //    OnlineSectors does: a controller sits on the sector whose frequency they use; an unstaffed
@@ -26,8 +26,14 @@
 //  * Tower screens (Ground Radar display, ASR "JurinasFinal:ICAO"): a final approach view in the
 //    bottom right corner: the airport's arrival runways from the runway dialog, 15 NM of final with
 //    NM ticks, the aircraft on it with callsign, altitude (tens of metres) and ground speed (km/h).
+//    Opposite ends fit in together; right drag pans it, the wheel zooms it (EuroScope's own view
+//    stays), a middle click fits it again. Scale bar bottom left.
 //
 //  * Tag items ALT / CFL / GS in units chosen per aircraft; click L/M/H for the Units menu.
+//  * Tag items: squawk mismatch (the assigned code in yellow while the transponder shows another),
+//    note (scratch pad; a click opens an edit box: STUP / PUSH / TAXI / LUAW / DEPA / DICE / ONB / STBY
+//    set the ground state, any other text is the note). Ground state words typed into the GR
+//    plugin's scratch pad the same way are turned into the words EuroScope takes.
 //
 // Commands (per radar screen, saved in the ASR):  .jsec  live sectors on/off   .jgnd  ground map on/off
 //                                                 .jstar  STARs   .jalt  STAR altitudes   .jmap  display settings
@@ -42,7 +48,9 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -337,26 +345,97 @@ static std::string keyOf(const std::string& cs) {
 
 static void parseItem(Store& s, const std::vector<std::string>& t, bool lod, bool offsets);
 
-static void loadGround(const std::string& path) {
+// ground/<ICAO>.xml (written by tools/build_es.py), one airport a file:
+//   <Ground ICAO="ZBAA" Bounds="lat0,lon0,lat1,lon1">
+//     <Fill Lod Colour Outline>pts</Fill>  <Line Lod Colour Width Dash>pts</Line>
+//     <Text Lod Colour Size Background Point="lat,lon">text</Text>
+// Only this fixed shape is read: elements, attributes in double quotes, the five predefined entities.
+static std::string xmlUnescape(const std::string& s) {
+    if (s.find('&') == std::string::npos) return s;
+    static const std::pair<const char*, char> ents[] = { {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'},
+                                                         {"&quot;", '"'}, {"&apos;", '\''} };
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        bool hit = false;
+        if (s[i] == '&')
+            for (auto& e : ents) {
+                size_t n = strlen(e.first);
+                if (s.compare(i, n, e.first) == 0) { o += e.second; i += n; hit = true; break; }
+            }
+        if (!hit) o += s[i++];
+    }
+    return o;
+}
+
+static void loadGroundXml(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
-    std::string l;
-    while (std::getline(f, l)) {
-        if (!l.empty() && l.back() == '\r') l.pop_back();
-        if (l.empty() || l[0] == '#') continue;
-        auto t = split(l, '\t');
-        if (t[0] == "A" && t.size() >= 6) {
-            g_ground.push_back({ t[1], atof(t[2].c_str()), atof(t[3].c_str()), atof(t[4].c_str()), atof(t[5].c_str()), {} });
+    std::string x((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    GAirport* ap = nullptr;
+    size_t i = 0;
+    while ((i = x.find('<', i)) != std::string::npos) {
+        if (x.compare(i, 4, "<!--") == 0) { i = x.find("-->", i); if (i == std::string::npos) break; continue; }
+        if (x[i + 1] == '?' || x[i + 1] == '/' || x[i + 1] == '!') { ++i; continue; }
+        size_t e = x.find('>', i);
+        if (e == std::string::npos) break;
+        bool empty = x[e - 1] == '/';
+        std::string head = x.substr(i + 1, e - i - (empty ? 2 : 1));
+        size_t sp = head.find_first_of(" \t\r\n");
+        std::string tag = head.substr(0, sp);
+        std::map<std::string, std::string> at;
+        for (size_t p = sp; p != std::string::npos && p < head.size();) {
+            size_t eq = head.find('=', p);
+            if (eq == std::string::npos) break;
+            size_t q0 = head.find('"', eq), q1 = q0 == std::string::npos ? q0 : head.find('"', q0 + 1);
+            if (q1 == std::string::npos) break;
+            size_t k0 = head.find_first_not_of(" \t\r\n", p);
+            at[head.substr(k0, head.find_last_not_of(" \t\r\n=", eq) + 1 - k0)] = xmlUnescape(head.substr(q0 + 1, q1 - q0 - 1));
+            p = q1 + 1;
+        }
+        std::string body;
+        if (!empty && tag != "Ground") {
+            size_t c = x.find('<', e + 1);
+            if (c == std::string::npos) break;
+            body = xmlUnescape(x.substr(e + 1, c - e - 1));
+            i = c;
+        } else {
+            i = e + 1;
+        }
+        if (tag == "Ground") {
+            auto b = split(at["Bounds"], ',');
+            if (b.size() < 4) { ap = nullptr; continue; }
+            g_ground.push_back({ at["ICAO"], atof(b[0].c_str()), atof(b[1].c_str()), atof(b[2].c_str()), atof(b[3].c_str()), {} });
+            ap = &g_ground.back();
+            ap->s.rlat = ap->lat0; ap->s.rlon = ap->lon0;
             continue;
         }
-        if (g_ground.empty()) continue;
-        GAirport& ap = g_ground.back();
-        if (ap.s.items.empty() && ap.s.pts.empty()) { ap.s.rlat = ap.lat0; ap.s.rlon = ap.lon0; }
-        parseItem(ap.s, t, true, false);
+        if (!ap) continue;
+        // into the F / L / T token lines parseItem reads (lod lines: the view width after the kind)
+        std::vector<std::string> t;
+        if (tag == "Fill") t = { "F", at["Lod"], at["Colour"], at.count("Outline") ? at["Outline"] : "-", body };
+        else if (tag == "Line") t = { "L", at["Lod"], at["Colour"], at["Width"], at["Dash"], body };
+        else if (tag == "Text") t = { "T", at["Lod"], at["Colour"], at["Size"], at.count("Background") ? at["Background"] : "-",
+                                      at["Point"], body };
+        else continue;
+        parseItem(ap->s, t, true, false);
     }
+}
+
+static void loadGround(const std::string& dir) {
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((dir + "*.xml").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    std::vector<std::string> files;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) files.push_back(fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    std::sort(files.begin(), files.end());
+    g_ground.reserve(g_ground.size() + files.size());  // ap pointers stay valid while one file loads
+    for (auto& fn : files) loadGroundXml(dir + fn);
     for (auto& a : g_ground) a.s.shrink();
 }
 
-// one F / L / T / S line into a store; `lod` lines (ground.txt) carry the view width after the kind
+// one F / L / T / S line into a store; `lod` lines (ground/<ICAO>.xml) carry the view width after the kind
 static void parseItem(Store& s, const std::vector<std::string>& t, bool lod, bool offsets) {
     Item it{};
     it.kind = t[0][0];
@@ -663,18 +742,22 @@ static LRESULT CALLBACK cbtHook(int code, WPARAM w, LPARAM l) {
 // before it sees them. Right ALT, and ALT+key combinations (Alt+F4: the other key's message keeps
 // its ALT bit), are untouched.
 static HHOOK g_msgHook = nullptr;
+static bool finalMouse(MSG* m);   // the final approach view's own pan and zoom (after the Screen class)
 static LRESULT CALLBACK msgHook(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION) {
         MSG* m = (MSG*)l;
         bool key = m->message == WM_SYSKEYDOWN || m->message == WM_SYSKEYUP ||
                    m->message == WM_KEYDOWN || m->message == WM_KEYUP;
         if (key && m->wParam == VK_MENU && !(m->lParam & (1 << 24))) m->message = WM_NULL;
+        else if (w == PM_REMOVE && finalMouse(m)) m->message = WM_NULL;
     }
     return CallNextHookEx(g_msgHook, code, w, l);
 }
 
 // ------------------------------------------------------------------ screen
 class Screen;
+static std::vector<Screen*> g_screens;   // open radar screens (the final view's mouse handling)
+static Screen* g_finDrag = nullptr;      // the screen whose final view is being dragged (right button)
 static void dlgOpen(Screen* s);       // the Display Settings window (after the Screen class)
 static void dlgUpdate(Screen* s, bool rebuild);
 static void dlgClosed(Screen* s);
@@ -686,7 +769,7 @@ public:
     std::string finalIcao;           // tower screens: the airport of the final approach view
     std::set<std::string> on;        // ids of the open map layers
     const bool isGround;
-    explicit Screen(bool g) : sectors(!g), ground(true), stars(!g), isGround(g) {}
+    explicit Screen(bool g) : sectors(!g), ground(true), stars(!g), isGround(g) { g_screens.push_back(this); }
 
     void OnAsrContentLoaded(bool) override {
         // defaults first: what an ASR does not say must not come over from the one shown before
@@ -722,7 +805,12 @@ public:
             SaveDataToAsr("JurinasLayers", "Open map layers", ids.c_str());
         }
     }
-    void OnAsrContentToBeClosed() override { dlgClosed(this); delete this; }
+    void OnAsrContentToBeClosed() override {
+        dlgClosed(this);
+        g_screens.erase(std::remove(g_screens.begin(), g_screens.end(), this), g_screens.end());
+        if (g_finDrag == this) { g_finDrag = nullptr; ReleaseCapture(); }
+        delete this;
+    }
 
     bool OnCompileCommand(const char* cmd) override {
         std::string c = cmd;
@@ -805,14 +893,50 @@ public:
 
     // extended centrelines of the active runway ends, as EuroScope draws them: 10 NM out from the
     // threshold, ticks on both sides every NM and longer ones every 5 NM
-    // Final approach view, bottom right of a tower screen: the runway at the right, the approach
-    // coming in from the left, 15 NM of final. Frame: the first arrival runway end of finalIcao
-    // ticked in the runway dialog; other arrival ends of the airport (parallels) in the same frame.
+    // Final approach view, bottom right of a tower screen: every arrival runway end of finalIcao ticked
+    // in the runway dialog with 15 NM of its final, all fitted into the view (opposite ends too: the
+    // runway in the middle, a final on each side). Frame: the first end, its approach coming in from
+    // the left. The view pans (right drag) and zooms (wheel) on its own, without moving EuroScope's;
+    // a middle click fits it again, as does a change of the runways. Scale bar bottom left.
+    float finPanX = 0, finPanY = 0, finZoom = 1;   // the view's own pan (px) and zoom over the fit
+    std::string finSig;                             // the runway ends shown: a change refits the view
+    G::RectF finBox;                                // where the view was drawn last (client pixels)
+    RECT finArea{};                                 // the radar area it was drawn in
+    DWORD finDrawn = 0;                             // when (0: not shown)
+    G::PointF finCentre() const { return G::PointF(finBox.X + finBox.Width / 2, finBox.Y + finBox.Height / 2 + 8); }
+
+    bool finHit(HWND w, POINT c) const {
+        // finDrawn is cleared whenever the view is not drawn (EuroScope redraws this layer only when
+        // something changes, so a quiet screen may go long without a redraw: no time limit here)
+        if (!finDrawn) return false;
+        RECT cr;
+        if (!GetClientRect(w, &cr) || cr.right < finArea.right || cr.bottom < finArea.bottom) return false;
+        return finBox.Contains((float)c.x, (float)c.y) != 0;
+    }
+    void finPan(float dx, float dy) { finPanX += dx; finPanY += dy; RequestRefresh(); }
+    void finWheel(POINT c, double steps) {
+        // zoom about the mouse: the point under it stays put
+        float z = (float)std::min(20.0, std::max(0.25, finZoom * pow(1.25, steps)));
+        float f = z / finZoom;
+        G::PointF o = finCentre();
+        float px_ = c.x - o.X, py_ = c.y - o.Y;
+        finPanX = px_ - (px_ - finPanX) * f;
+        finPanY = py_ - (py_ - finPanY) * f;
+        finZoom = z;
+        RequestRefresh();
+    }
+    void finReset() { finPanX = finPanY = 0; finZoom = 1; RequestRefresh(); }
+
     void drawFinal(G::Graphics& g, Type& type, const RECT& r) {
+        finDrawn = 0;
         if (finalIcao.empty()) return;
         const float W = 380, H = 210, M = 10;
         if (r.right - r.left < W * 2 || r.bottom - r.top < H * 2) return;   // a small window: no room
         G::RectF box(r.right - W - M, r.bottom - H - M, W, H);
+        finBox = box;
+        finArea = r;
+        finDrawn = GetTickCount();
+        if (!finDrawn) finDrawn = 1;
         const G::Color INK = col("LabelText", G::Color(255, 240, 240, 240)), DIM(255, 150, 150, 150);
         G::SolidBrush bg(col("LabelPlate", G::Color(215, 38, 38, 38)));
         G::Pen edge(col("ButtonEdge", G::Color(255, 127, 127, 127)), 1.0f);
@@ -834,61 +958,75 @@ public:
                     names += " " + n;
                 }
         }
+        if (names != finSig) { finSig = names; finPanX = finPanY = 0; finZoom = 1; }
         type.draw(g, widen("FINAL " + finalIcao + names), G::PointF(box.X + 8, box.Y + 11), 10.5f, INK,
                   G::Color(0, 0, 0, 0), true);
         if (ends.empty()) {
             type.draw(g, L"no arrival runway set", G::PointF(box.X + W / 2, box.Y + H / 2), 10.5f, DIM, G::Color(0, 0, 0, 0));
             return;
         }
-        // flat NM plane at the first threshold: east x, north y; u points out along the final
+        // flat NM plane at the first threshold: east x, north y; (ux, uy) points out along its final
         const RwyEnd& e0 = ends[0];
         double lat0 = e0.thr.m_Latitude, lon0 = e0.thr.m_Longitude, k = cos(lat0 * 3.14159265358979 / 180);
-        auto plane = [&](const CPosition& q) {
-            return std::make_pair((q.m_Longitude - lon0) * 60 * k, (q.m_Latitude - lat0) * 60);
-        };
-        auto ov = plane(e0.other);
+        typedef std::pair<double, double> V;
+        auto plane = [&](const CPosition& q) { return V((q.m_Longitude - lon0) * 60 * k, (q.m_Latitude - lat0) * 60); };
+        V ov = plane(e0.other);
         double n = sqrt(ov.first * ov.first + ov.second * ov.second);
         if (n < 0.05) return;
         double ux = -ov.first / n, uy = -ov.second / n;
         const double RANGE = 15;   // NM of final shown
-        const float thrX = box.X + W - 46, midY = box.Y + H / 2 + 8;
-        const float S = (float)((W - 46 - 14) / RANGE);   // px per NM
-        // along the final (NM out from the threshold) and across it (NM right of the approach course)
-        auto screen = [&](const CPosition& q) {
-            auto v = plane(q);
-            double along = v.first * ux + v.second * uy, right = v.first * -uy + v.second * ux;
-            return G::PointF(thrX - (float)(along * S), midY + (float)(right * S));
+        // along the first final (NM out from its threshold) and across it (NM right of its approach course)
+        auto frame = [&](V v) { return V(v.first * ux + v.second * uy, v.first * -uy + v.second * ux); };
+        // each end: threshold, other end, the point RANGE NM out on its final (plane)
+        struct End { V thr, other, dir; };
+        std::vector<End> es;
+        for (auto& e : ends) {
+            V tv = plane(e.thr), xv = plane(e.other);
+            double dx = tv.first - xv.first, dy = tv.second - xv.second, m = sqrt(dx * dx + dy * dy);
+            if (m < 0.05) continue;
+            es.push_back({ tv, xv, V(dx / m, dy / m) });
+        }
+        // fit everything (runways and finals) into the view, then the view's own zoom and pan
+        double a0 = 1e9, a1 = -1e9, r0 = 1e9, r1 = -1e9;
+        for (auto& e : es)
+            for (V q : { e.thr, e.other, V(e.thr.first + e.dir.first * RANGE, e.thr.second + e.dir.second * RANGE) }) {
+                V f = frame(q);
+                a0 = std::min(a0, f.first); a1 = std::max(a1, f.first);
+                r0 = std::min(r0, f.second); r1 = std::max(r1, f.second);
+            }
+        double fit = std::min((W - 40) / std::max(a1 - a0, 1.0), (H - 70) / std::max(r1 - r0, 0.5));
+        const float S = (float)(fit * finZoom);   // px per NM
+        const double ca = (a0 + a1) / 2, cr = (r0 + r1) / 2;
+        const G::PointF o = finCentre();
+        auto screen = [&](V v) {
+            V f = frame(v);
+            return G::PointF(o.X + finPanX - (float)((f.first - ca) * S), o.Y + finPanY + (float)((f.second - cr) * S));
         };
         g.SetClip(box);
         G::Pen cl(col("Centreline", G::Color(255, 112, 112, 112)), 1.0f), rw(G::Color(255, 200, 200, 200), 3.0f);
-        for (auto& e : ends) {
-            G::PointF t = screen(e.thr), o = screen(e.other);
-            g.DrawLine(&rw, t, o);
-            // this end's own final: its threshold and the point RANGE NM out
-            auto tv = plane(e.thr), xv = plane(e.other);
-            double dx = tv.first - xv.first, dy = tv.second - xv.second, m = sqrt(dx * dx + dy * dy);
-            if (m < 0.05) continue;
-            dx /= m; dy /= m;
-            auto out = [&](double d) {
-                CPosition q;
-                q.m_Latitude = lat0 + (tv.second + dy * d) / 60;
-                q.m_Longitude = lon0 + (tv.first + dx * d) / 60 / k;
-                return screen(q);
-            };
-            g.DrawLine(&cl, t, out(RANGE));
+        for (auto& e : es) {
+            g.DrawLine(&rw, screen(e.thr), screen(e.other));
+            auto out = [&](double d) { return screen(V(e.thr.first + e.dir.first * d, e.thr.second + e.dir.second * d)); };
+            g.DrawLine(&cl, screen(e.thr), out(RANGE));
+            // ticks across this final, every NM, longer every 5 NM
+            G::PointF a = out(0), b = out(1);
+            float tx = b.X - a.X, ty = b.Y - a.Y, tl = sqrt(tx * tx + ty * ty);
+            if (tl < 0.01f) continue;
+            float nx = -ty / tl, ny = tx / tl;
             for (int i = 1; i <= RANGE; i++) {
-                G::PointF a = out(i);
+                G::PointF q = out(i);
                 float h = i % 5 ? 3.0f : 6.0f;
-                g.DrawLine(&cl, a.X, a.Y - h, a.X, a.Y + h);
-                if (i % 5 == 0 && &e == &ends[0])
-                    type.draw(g, std::to_wstring(i), G::PointF(a.X, a.Y + 14), 9.5f, DIM, G::Color(0, 0, 0, 0));
+                g.DrawLine(&cl, q.X - nx * h, q.Y - ny * h, q.X + nx * h, q.Y + ny * h);
+                if (i % 5 == 0)
+                    type.draw(g, std::to_wstring(i), G::PointF(q.X + fabs(nx) * 14, q.Y + fabs(ny) * 14),
+                              9.5f, DIM, G::Color(0, 0, 0, 0));
             }
         }
         // aircraft: airborne or rolling, inside the view
         for (CRadarTarget rt = pl->RadarTargetSelectFirst(); rt.IsValid(); rt = pl->RadarTargetSelectNext(rt)) {
             CRadarTargetPositionData pos = rt.GetPosition();
             if (!pos.IsValid() || rt.GetGS() < 40) continue;
-            G::PointF a = screen(pos.GetPosition());
+            G::PointF a = screen(plane(pos.GetPosition()));
             if (a.X < box.X + 4 || a.X > box.X + W - 4 || a.Y < box.Y + 20 || a.Y > box.Y + H - 4) continue;
             CFlightPlan fp = rt.GetCorrelatedFlightPlan();
             bool mine = fp.IsValid() && finalIcao == fp.GetFlightPlanData().GetDestination();
@@ -901,6 +1039,18 @@ public:
                      (int)lround(rt.GetGS() * 1.852 / 10) * 10);
             type.draw(g, lb, G::PointF(a.X + 6, a.Y - 14), 9.5f, c, G::Color(0, 0, 0, 0), true);
         }
+        // scale bar, bottom left: the longest round length up to 90 px
+        static const double NICE[] = { 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50 };
+        double len = NICE[0];
+        for (double v : NICE) if (v * S <= 90) len = v;
+        float x0 = box.X + 12, y0 = box.Y + H - 12, x1 = x0 + (float)(len * S);
+        G::Pen sb(INK, 1.0f);
+        g.DrawLine(&sb, x0, y0, x1, y0);
+        g.DrawLine(&sb, x0, y0 - 4, x0, y0 + 1);
+        g.DrawLine(&sb, x1, y0 - 4, x1, y0 + 1);
+        wchar_t sl[16];
+        swprintf(sl, 16, len < 1 ? L"%.1f NM" : L"%.0f NM", len);
+        type.draw(g, sl, G::PointF(x1 + 6, y0 - 2), 9.5f, INK, G::Color(0, 0, 0, 0), true);
         RECT rr = r;
         g.SetClip(G::Rect(rr.left, rr.top, rr.right - rr.left, rr.bottom - rr.top));
     }
@@ -1714,6 +1864,39 @@ public:
     }
 };
 
+// The final approach view's own mouse: right drag pans it, the wheel zooms it, a middle click fits it
+// again. Read from the thread's messages (msgHook) before EuroScope sees them, so its own view stays.
+static POINT g_finLast;
+static bool finalMouse(MSG* m) {
+    UINT k = m->message;
+    if (k != WM_RBUTTONDOWN && k != WM_RBUTTONUP && k != WM_RBUTTONDBLCLK && k != WM_MOUSEMOVE &&
+        k != WM_MOUSEWHEEL && k != WM_MBUTTONDOWN && k != WM_MBUTTONUP && k != WM_MBUTTONDBLCLK) return false;
+    POINT sp = { (short)LOWORD(m->lParam), (short)HIWORD(m->lParam) };
+    if (k != WM_MOUSEWHEEL) ClientToScreen(m->hwnd, &sp);   // the wheel comes in screen pixels
+    if (g_finDrag) {
+        if (k == WM_MOUSEMOVE) {
+            g_finDrag->finPan((float)(sp.x - g_finLast.x), (float)(sp.y - g_finLast.y));
+            g_finLast = sp;
+            return true;
+        }
+        if (k == WM_RBUTTONUP) { g_finDrag = nullptr; ReleaseCapture(); return true; }
+    }
+    if (k == WM_MOUSEMOVE) return false;
+    HWND w = WindowFromPoint(sp);
+    DWORD pid = 0;
+    if (!w || (GetWindowThreadProcessId(w, &pid), pid != GetCurrentProcessId())) return false;
+    POINT c = sp;
+    ScreenToClient(w, &c);
+    Screen* s = nullptr;
+    for (Screen* x : g_screens)
+        if (x->finHit(w, c) && (!s || x->finDrawn > s->finDrawn)) s = x;
+    if (!s) return false;
+    if (k == WM_RBUTTONDOWN || k == WM_RBUTTONDBLCLK) { g_finDrag = s; g_finLast = sp; SetCapture(w); }
+    else if (k == WM_MOUSEWHEEL) s->finWheel(c, GET_WHEEL_DELTA_WPARAM(m->wParam) / (double)WHEEL_DELTA);
+    else if (k == WM_MBUTTONDOWN) s->finReset();
+    return true;   // EuroScope does not see it (its own pan, zoom and right-click menus stay put)
+}
+
 // ------------------------------------------------------------------ Display Settings window
 // MAPS / .jmap: a window like EuroScope's own display settings dialog, for what the plugin draws.
 // A filter on top (matches the English path and the vatSys Chinese name: "ZSSS", "STAR", "跑道"),
@@ -1971,8 +2154,24 @@ static void dlgClosed(Screen* s) {
 // category (L/M/H) opens the Units menu, altitude and speed picked separately. Default metric, as
 // TopSky shows them here (vatSys LevelTools): altitude 4-digit tens of metres (0980), GS km/h.
 // Imperial: F321 / A045 (hundreds of feet, A below the transition altitude), GS N450 (knots).
-enum { TI_ALT = 1, TI_CFL = 2, TI_GS = 3, TI_NPT = 4, TI_XFREQ = 5, FN_UNITS = 1, FN_XFREQ = 21,
+enum { TI_ALT = 1, TI_CFL = 2, TI_GS = 3, TI_NPT = 4, TI_XFREQ = 5, TI_SQERR = 6, TI_NOTE = 7,
+       FN_UNITS = 1, FN_XFREQ = 21, FN_NOTE = 22, FN_NOTE_SET = 23,
        FN_ALT_M = 11, FN_ALT_FT = 12, FN_SPD_KMH = 13, FN_SPD_KT = 14 };
+
+// Ground states go through the scratch pad (EuroScope and the GR plugin read these words from it).
+// What a controller types, upper-cased, as the GR plugin shows it or as EuroScope spells it -> the
+// word EuroScope takes; nullptr: not a ground state, the text is a note.
+static const char* groundWord(const std::string& in) {
+    static const std::pair<const char*, const char*> words[] = {
+        {"STBY", "ONFREQ"}, {"ONFREQ", "ONFREQ"}, {"STUP", "ST-UP"}, {"ST-UP", "ST-UP"},
+        {"PUSH", "PUSH"}, {"TAXI", "TAXI"}, {"TXIN", "TXIN"}, {"LUAW", "LINEUP"}, {"LINEUP", "LINEUP"},
+        {"DEPA", "DEPA"}, {"DICE", "DE-ICE"}, {"DE-ICE", "DE-ICE"}, {"ONB", "PARK"}, {"PARK", "PARK"},
+        {"NSTS", "NSTS"}};
+    std::string u;
+    for (char ch : in) if (ch != ' ') u += (char)toupper((unsigned char)ch);
+    for (auto& w : words) if (u == w.first) return w.second;
+    return nullptr;
+}
 struct Units { bool altFt = false, spdKt = false; };
 
 // China metric RVSM levels (m) and the flight levels flown for them (100 ft), as in TopSkyAirspace LEVELS
@@ -2029,6 +2228,25 @@ public:
             *rgb = RGB(250, 205, 137);
             return;
         }
+        if (code == TI_SQERR) {
+            // the assigned code in the warning colour while the transponder shows another one
+            // (as the GR plugin's ASSR_E on the ground labels); nothing when they agree
+            if (!fp.IsValid() || !rt.IsValid()) return;
+            const char* a = fp.GetControllerAssignedData().GetSquawk();
+            const char* t = rt.GetPosition().GetSquawk();
+            if (!a || strlen(a) != 4 || !t || !strcmp(a, t) || !strcmp(a, "0000")) return;
+            strcpy_s(s, 16, a);
+            *colourCode = TAG_COLOR_RGB_DEFINED;
+            *rgb = RGB(255, 226, 74);
+            return;
+        }
+        if (code == TI_NOTE) {
+            // the scratch pad note; "+" while there is none, so the item can be clicked (FN_NOTE)
+            if (!fp.IsValid()) return;
+            const char* n = fp.GetControllerAssignedData().GetScratchPadString();
+            strncpy_s(s, 16, n && *n && !groundWord(n) ? n : "+", _TRUNCATE);
+            return;
+        }
         Units u;
         auto it = units.find(cs);
         if (it != units.end()) u = it->second;
@@ -2055,7 +2273,33 @@ public:
         }
     }
 
-    void OnFunctionCall(int id, const char*, POINT, RECT area) override {
+    // A ground state typed into the scratch pad the GR way (STUP, LUAW, ONB...) or in lower case
+    // becomes the word EuroScope takes, for the aircraft this controller tracks or nobody does
+    void OnFlightPlanControllerAssignedDataUpdate(CFlightPlan fp, int type) override {
+        if (type != CTR_DATA_TYPE_SCRATCH_PAD_STRING || !fp.IsValid()) return;
+        const char* tc = fp.GetTrackingControllerCallsign();
+        if (!fp.GetTrackingControllerIsMe() && tc && *tc) return;
+        CFlightPlanControllerAssignedData d = fp.GetControllerAssignedData();
+        const char* n = d.GetScratchPadString();
+        const char* w = n ? groundWord(n) : nullptr;
+        if (w && strcmp(n, w)) d.SetScratchPadString(w);
+    }
+
+    void OnFunctionCall(int id, const char* text, POINT, RECT area) override {
+        if (id == FN_NOTE) {   // the note item: an edit box with the current note
+            CFlightPlan fp = FlightPlanSelectASEL();
+            if (!fp.IsValid()) return;
+            const char* n = fp.GetControllerAssignedData().GetScratchPadString();
+            OpenPopupEdit(area, FN_NOTE_SET, n && !groundWord(n) ? n : "");
+            return;
+        }
+        if (id == FN_NOTE_SET) {   // a ground state word sets that state, any other text is the note
+            CFlightPlan fp = FlightPlanSelectASEL();
+            if (!fp.IsValid() || !text) return;
+            const char* w = groundWord(text);
+            fp.GetControllerAssignedData().SetScratchPadString(w ? w : text);
+            return;
+        }
         if (id == FN_XFREQ) {   // a click on the frequency of a handed-off aircraft takes it away
             CFlightPlan fp = FlightPlanSelectASEL();
             if (fp.IsValid()) { dismissed.insert(fp.GetCallsign()); mine.erase(fp.GetCallsign()); }
@@ -2086,9 +2330,12 @@ public:
         RegisterTagItemType("GS (units per aircraft)", TI_GS);
         RegisterTagItemType("NPT (next route point)", TI_NPT);
         RegisterTagItemType("Frequency of the controller handed off to", TI_XFREQ);
+        RegisterTagItemType("Squawk mismatch (assigned code)", TI_SQERR);
+        RegisterTagItemType("Note (scratch pad)", TI_NOTE);
         RegisterTagItemFunction("Clear the handoff frequency", FN_XFREQ);
+        RegisterTagItemFunction("Note / ground state (edit box)", FN_NOTE);
         RegisterTagItemFunction("Units menu (ALT / SPD)", FN_UNITS);
-        loadGround(g_dir + "ground.txt");
+        loadGround(g_dir + "ground\\");
         loadSectors(g_dir + "sectors.txt");
         loadApps(g_dir + "apps.txt");
         loadProcs(g_dir + "procs.txt");

@@ -6,7 +6,7 @@
 
 1. 把整个目录放到路径里没有中文的位置，先关掉 EuroScope，双击一次根目录的 `reset.bat`。EuroScope 每次启动都会把 `ipaddr.txt` 改写成 VATSIM 的服务器列表（只剩 AUTOMATIC、SweatBox），`reset.bat` 会写回 CAN 的服务器，并把这个文件设成只读，ES 就改不了了。下载或 git 拉取都不会保留只读属性，所以重新下载后要再运行一次。
 2. 双击 `PRC\<FIR>\<FIR>.prf`（每个情报区只有这一个），插件会自动加载。
-3. ASR 按席位类型放在 `ACC`、`APP`、`TWR` 三个文件夹里，每个席位一个同名 ASR（`APP\ZBAA_APP.asr` 等），地面窗是 `TWR\<ICAO>_GND.asr`。塔台席位全部是 GR 扇区（Ground Radar display），文件名带 `_GR` 标注（`TWR\ZBAA_TWR_GR.asr`、`TWR\ZBAA_E_TWR_GR.asr`），地面标牌由 Ground Radar 插件画，显示机场 10 NM 内的航空器；右下角是五边视图：该机场在跑道对话框里勾选的进场跑道放在右边，左边是 15 NM 五边和每海里刻度，五边上的航空器标呼号、高度（十米）和地速（km/h），落本场的亮、其他的暗。地面上的航空器只在 GR 扇区和地面窗显示，区调、进近雷达屏幕上不显示（EuroScope 把地面慢速航空器当作应答机待机，雷达屏幕不显示待机目标）。`F1` + 数字是 9 个快捷键：主区调、主机场的 APP / TWR / 地面窗，然后是其他主扇区和机场 APP（主机场取席位最多的，如 ZBAA、ZGGG、ZSSS）；顶栏的扇区选择（最近打开的 ASR）默认放好 9 个：本区的区域主扇（最多 4 个，不含数字分扇），然后是席位最多的几个机场的地面窗（例如 ZSHA 的 ZSSS、ZSPD、ZSAM、ZSJN、ZSQD），不用 File → Open；其余用 File → Open 打开。
+3. 屏幕只有两种：雷达（`ACC`、`APP` 文件夹，每个席位一个同名 ASR，如 `APP\ZBAA_APP.asr`）和 GR（Ground Radar display，`GR` 文件夹）。塔台席位是 GR 扇区，文件名不带席位类型（`GR\ZBAA_GR.asr`、`GR\ZBAA_E_GR.asr`），没有单独的地面窗。GR 扇区地面标牌由 Ground Radar 插件画，显示机场 10 NM 内的航空器；右下角是五边视图：该机场在跑道对话框里勾选的进场跑道放在右边，左边是 15 NM 五边和每海里刻度，五边上的航空器标呼号、高度（十米）和地速（km/h），落本场的亮、其他的暗。地面上的航空器只在 GR 扇区显示，区调、进近雷达屏幕上不显示（EuroScope 把地面慢速航空器当作应答机待机，雷达屏幕不显示待机目标）。`F1` + 数字是 9 个快捷键：主区调、主机场的 APP / 塔台 GR，然后是其他主扇区（只有 `<ICAO>_CTR`）和机场 APP（主机场取席位最多的，如 ZBAA、ZGGG、ZSSS）；顶栏的扇区选择（最近打开的 ASR）只放主扇区和 GR 扇区：先是本区的区域主扇（只有 `<ICAO>_CTR`，如 ZBAA_CTR、ZBHH_CTR，不含 ZBAA_W_CTR 这类分扇，最多 4 个），再是席位最多的机场的塔台 GR，一共最多 9 个；其余用 F1 快捷键或 File → Open 打开。
 4. 连线：Connect，服务器下拉里只有 CAN 的四个 FSD 服务器（`ipaddr.txt`：CAN-Tokyo、CAN-Hangzhou、CAN-Beijing、CAN-HongKong，端口 6809，默认 CAN-Tokyo），不连 VATSIM。呼号下拉里是全部席位（`Data\Settings\Profile.txt`），选中后 INFO 行自动填好席位名称。
 
 ## 分扇管制
@@ -36,7 +36,7 @@
 
 ## 默认窗口
 
-SIL、SEL、DEP 列表默认打开，ARR、FP、CONFLICT 等关闭；列表和管制员列表、METAR 列表的位置写在 `Data\Settings\Lists.txt`、`Layout.txt`。
+SIL、SEL、DEP、ARR 列表默认打开，FP、CONFLICT 等关闭。SIL、SEL、DEP 从顶部往下首尾相接（General 设置里的 Connect SIL to top / SEL to SIL / DEP to SEL），每个列表按内容自动伸缩，上面的变长下面的跟着往下移，不会互相挡住；EuroScope 不能把 ARR 接进这一串，所以 ARR 放在顶部右边单独一列（`m_X:930`），同样按内容伸缩。列表背景透明，表头白色。列表和管制员列表、METAR 列表的位置写在 `Data\Settings\Lists.txt`、`Layout.txt`。
 
 sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道、航路、管制区外廓），程序图、GEO、REGIONS 和自由文本都不写进 sct/ese。
 
@@ -60,7 +60,7 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 |---|---|---|
 | JurinasSector | 全部 | 自写：地图、地面图、实时扇区。源码 `tools/plugin` |
 | TopSky | 全部 | 标牌、米制高度层、告警、进近线等 |
-| Ground Radar plugin | 全部 | 地面标牌、停机位（`GRpluginStands.txt`）；朝向线；点标牌呼号 → 地面状态菜单设 STUP / PUSH / TAXI / LUAW / DEPA / DICE / ONB；GR 扇区和地面窗按最长跑道转成横向铺满屏幕 |
+| Ground Radar plugin | 全部 | 地面标牌、停机位（`GRpluginStands.txt`）；朝向线；点标牌呼号 → 地面状态菜单设 STUP / PUSH / TAXI / LUAW / DEPA / DICE / ONB；应答机和分配的不一致时第一行显示分配的编码（告警色，`ASSR_E`）；第三行是暂存栏（`RMK`），点它输入，输入 STUP / PUSH / TAXI 等就设成地面状态，其他文字留在标牌上；GR 扇区按最长跑道转成横向铺满屏幕 |
 | RDF | 全部 | 频率上有人通话时画方位线 |
 | VCH（Jan Fries，GPL v3） | 全部 | 机组的放行 / 开车 / 推出 / 滑行 / 起飞请求：DEP 列表的 REQ（请求和排队号，点开请求菜单）、RQT（请求时间），列表按 RQT 排序 |
 | CAN Discord | 编译后加入 | 自写：Discord 状态。源码 `tools/discord` |
@@ -75,7 +75,7 @@ sct 里只留 ES 工作要用的内容（航路点、导航台、机场、跑道
 - 挂标牌：呼号 尾流；高度 升降趋势 CFL 地速；第一行另加落地跑道
 - 详细：呼号 尾流；高度 升降趋势 CFL 地速；目的地 机型；下一航路点
 
-配色统一按 `style.json` 的灰色系（`tools/apply_theme.py`）。雷达、地面背景统一用 style.json 里机场区域的中灰 `737373`，和 VATPRC vatSys 的中灰底一个思路：管制区外廓是柔和的浅灰 `A3A3A3`、2 px，插件最后画它，不会被同一条边上的扇区线盖住；航路是半透明的深灰细线；航路点、导航台和次要文字比背景暗；VOR / NDB 三字码用背景色，平时看不见，开扇后在自己提亮的空域里显出来，扇区边界和参考的 vatSys 画面一样用白色和浅灰（区调席位、进近、塔台边界白，区域扇区线浅灰），自己的空域只比背景亮一点，重点内容比背景亮，包括进场 / STAR 浅绿 `A6EBC4`、进近 / 待接收浅蓝 `BFE3FF`、离场 / SID / 协调浅橙。塔台跑道道面用 style.json 的跑道色 `313131`。拖动地图时 ES 先用黑色填新露出的边条，插件会先铺背景色再补画。TopSky 的 100 多个颜色（窗口、菜单、地图、跑道、冲突和间隔工具、CPDLC）、EuroScope 的协调、冲突、航路检查等条目、Ground Radar 的选中框，也都换成了这套配色；`TopSkySettings.txt` 里原来没有的颜色由 `apply_theme.py` 补在文件末尾。EuroScope 自己的顶栏和列表标题栏是写死在 EuroScope.exe 里的墨绿色（`RGB(11,65,54)`），配置文件改不了。插件自己的颜色（实时扇区、标签、MAPS / ALT 按钮、进场程序、限制高度、背景）写在 `Data\Plugins\JurinasSector\colours.txt`。标牌按 vatSys（VATPRC）的习惯：本席管辖浅绿 `C8FFC8`、待接收深蓝 `0000BC`、移交中浅橙 `FFCD69`；非本席深灰、已移交和未知更浅的深灰；告警黄、紧急深红。地面标牌离场橙、进场蓝，未知用浅灰，因为机坪是深色的。高度和 CFL 用米制四位数（十米为单位），地速 km/h。
+配色统一按 `style.json` 的灰色系（`tools/apply_theme.py`）。雷达、地面背景统一用 style.json 里机场区域的中灰 `737373`，和 VATPRC vatSys 的中灰底一个思路：管制区外廓是柔和的浅灰 `A3A3A3`、2 px，插件最后画它，不会被同一条边上的扇区线盖住；航路是半透明的深灰细线；航路点、导航台和次要文字比背景暗；VOR / NDB 三字码用背景色，平时看不见，开扇后在自己提亮的空域里显出来，扇区边界和参考的 vatSys 画面一样用白色和浅灰（区调席位、进近、塔台边界白，区域扇区线浅灰），自己的空域只比背景亮一点，重点内容比背景亮，包括进场 / STAR 浅绿 `A6EBC4`、进近 / 待接收浅蓝 `BFE3FF`、离场 / SID / 协调浅橙。塔台跑道道面用 style.json 的跑道色 `313131`。拖动地图时 ES 先用黑色填新露出的边条，插件会先铺背景色再补画。TopSky 的 100 多个颜色（窗口、菜单、地图、跑道、冲突和间隔工具、CPDLC）、EuroScope 的协调、冲突、航路检查等条目、Ground Radar 的选中框，也都换成了这套配色；`TopSkySettings.txt` 里原来没有的颜色由 `apply_theme.py` 补在文件末尾。EuroScope 自己的顶栏和列表标题栏是写死在 EuroScope.exe 里的墨绿色（`RGB(11,65,54)`），配置文件改不了。插件自己的颜色（实时扇区、标签、MAPS / ALT 按钮、进场程序、限制高度、背景）写在 `Data\Plugins\JurinasSector\colours.txt`。标牌按 vatSys（VATPRC）的习惯：本席管辖浅绿 `C8FFC8`、待接收深蓝 `0000BC`、移交中浅橙 `FFCD69`；非本席深灰、已移交和未知更浅的深灰；告警黄、紧急深红。地面标牌离场橙、进场蓝，未知用浅灰，因为机坪是深色的。高度和 CFL 用米制四位数（十米为单位），地速 km/h。雷达标牌第一行末尾在应答机和分配的不一致时用黄色显示分配的编码（一致就不显示）；完整 / 详细标牌最后一行末尾是备注（暂存栏），没有备注时显示 `+`，点它弹出输入框：输入 STUP、PUSH、TAXI、LUAW、DEPA、DICE、ONB、STBY（大小写都行）就设成对应的地面状态，其他文字作为备注留在标牌上，清空就删掉备注。
 
 `TopSkyAirspace.txt` 是中国米制 RVSM 高度层表加 88 个机场的过渡高度层，没有数据的机场按 11800 ft（3600 m）。
 
