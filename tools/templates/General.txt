@@ -37,10 +37,13 @@ m_VFRSquawks:1200
 m_WhoIsOnlineURL:
 m_AutoLoadMetarForActiveAirports:1
 m_LockShowRouteWhenAccepting:0
+m_ConnectSILtoTOP:1
+m_ConnectSELtoSIL:1
+m_ConnectDEPtoSEL:1
 m_VoiceAtisBuilderUrl:
 m_DoNotUseAcceptedColor:0
 m_DoNotUseRefusedColor:0
-SET_TransparentAcListBackground:0
+SET_TransparentAcListBackground:1
 m_PendingCoordinationToTopOfLists:0
 m_AutoProxyMode:0
 m_TransparentAcListSelectedBackground:0

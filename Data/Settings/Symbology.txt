@@ -85,7 +85,7 @@ Other:manual taxi line ends at predefined point:4907775:5.0:0:3:2
 Other:predefined taxi line:12905382:5.0:0:3:2
 Other:terminal taxi line:110:5.0:0:3:2
 Other:list title bar:16250357:0.0:0:0:7
-Other:list header:10526880:3.5:0:0:7
+Other:list header:16250357:3.5:0:0:7
 Other:normal menu item:15790320:3.5:0:0:7
 Other:disabled menu item:7566195:3.5:0:0:7
 Transitions:transition grid:5592405:3.5:0:0:7

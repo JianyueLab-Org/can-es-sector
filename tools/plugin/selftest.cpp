@@ -1,11 +1,11 @@
 // Self-check of the data loaders and the vatSys coverage rule, without EuroScope:
-//   cl /EHsc /utf-8 /DJS_TEST selftest.cpp gdiplus.lib && selftest.exe <dir of ground.txt>
+//   cl /EHsc /utf-8 /DJS_TEST selftest.cpp gdiplus.lib && selftest.exe <dir of the ground folder>
 #include "JurinasSector.cpp"
 #include <cassert>
 int idOf(const char* id) { for (int i = 0; i < (int)g_sectors.size(); i++) if (g_sectors[i].id == id) return i; return -1; }
 int main(int argc, char** argv) {
     std::string d = argc > 1 ? argv[1] : "";
-    loadGround(d + "ground.txt");
+    loadGround(d + "ground\\");
     loadSectors(d + "sectors.txt");
     size_t items = 0, bytes = 0;
     for (auto& a : g_ground) {

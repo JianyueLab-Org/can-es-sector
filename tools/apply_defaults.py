@@ -4,7 +4,7 @@
 
 1. maps/<FIR>.txt: the navaid layers are split into VOR and NDB (symbols and idents each), so a seat
    can show the VORs alone. The old combined layers (ENR/Navaids, ENR/Navaid IDs) are replaced.
-2. Every radar ASR (ACC, APP, TWR; not the ground windows), and its copy in Data/Reset:
+2. Every ASR (ACC, APP, the tower GR screens), and its copy in Data/Reset:
    - on:  VORs and their idents, airport symbols, main airport codes, area sector lines (high),
           all APP sector boundaries;
    - off: the extended centrelines - JurinasSector draws those itself for the runways ticked in
@@ -99,8 +99,6 @@ def centreline_ids():
 
 
 def fix_asr(p, drop):
-    if p.stem.endswith("_GND"):
-        return False
     raw, nl, src = read(p, "gbk")
     out, changed = [], False
     for l in src:
