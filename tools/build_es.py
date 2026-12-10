@@ -1120,8 +1120,11 @@ class Builder:
         olds = [f, self.out / fir / f"{fir}.prf", self.out / FIRS_DIR / fir / f"{fir}_ACC.prf",
                 self.out / FIRS_DIR / fir / "ACC" / f"{fir}_ACC.prf"]
         old = next((t for t in map(read_old, olds) if t), "")
-        write(f, prf_text(fir, list(dict.fromkeys(keys)), twr=True, old=old))
-        write(self.out / "Data" / "Reset" / FIRS_DIR / fir / f.name, prf_text(fir, list(dict.fromkeys(keys)), twr=True))
+        weight = collections.Counter(c[:4] for c in self.profiles if "_" in c and not c.endswith("_ATIS"))
+        recent = recent_asrs(groups["ACC"], app, twr, top, weight)
+        write(f, prf_text(fir, list(dict.fromkeys(keys)), twr=True, old=old, recent=recent))
+        write(self.out / "Data" / "Reset" / FIRS_DIR / fir / f.name,
+              prf_text(fir, list(dict.fromkeys(keys)), twr=True, recent=recent))
         for p in list((self.out / FIRS_DIR / fir).glob("*.prf")) + list((self.out / FIRS_DIR / fir).glob("*/*.prf")):
             if p != f:
                 p.unlink()
@@ -1672,7 +1675,21 @@ CAN_SERVERS = [("fsd.ceruleanavi.net", "CAN-Tokyo"), ("hz.cn.fsd.ceruleanavi.net
 CAN_NAMES = {n for _, n in CAN_SERVERS}
 
 
-def prf_text(fir, asrs, twr=False, old=""):
+def recent_asrs(acc, app, twr, top=None, weight=None):
+    """The 9 entries of EuroScope's recent ASR list (the sector selector in the top bar): up to four
+    main area sectors (no numbered splits, the FIR's own first), then the ground windows of the
+    airports with the most seats (weight: positions per airport, from Profile.txt), so they open
+    without File > Open."""
+    area = [f"ACC\\{f}" for f in sorted((f for f in acc if not re.search(r"\d", f)),
+                                           key=lambda f: (f[:4] != (top or "")[:4], f.count("_"), f))]
+    seats = lambda i: (weight or {}).get(i, 0) * 100 + len(app.get(i, [])) + len(twr.get(i, []))
+    gnd = [f"TWR\\{i}_GND.asr" for i in sorted(twr, key=lambda i: (-seats(i), i)) if f"{i}_GND.asr" in twr[i]]
+    out = area[:4]
+    out += gnd[:9 - len(out)]
+    return (out + [a for a in area[4:] if a not in out])[:9]
+
+
+def prf_text(fir, asrs, twr=False, old="", recent=None):
     # every prf is in PRC\<FIR>; asrs are paths from there (ACC\ZBAA_CTR.asr), Data\ is two levels up
     up, root = "", "\\..\\.."
     o = [f"Settings\tsector\t{up}\\{fir}.sct"]
@@ -1686,8 +1703,8 @@ def prf_text(fir, asrs, twr=False, old=""):
     o.append(f"Settings\tipaddr\t{root}\\ipaddr.txt")  # CAN servers only
     for i, a in enumerate(asrs[:9], 1):
         o.append(f"ASRFastKeys\t{i}\t\\{a}")
-    if asrs:
-        o.append(f"RecentFiles\tRecent1\t\\{asrs[0]}")
+    for i, a in enumerate((recent or asrs[:1])[:9], 1):
+        o.append(f"RecentFiles\tRecent{i}\t\\{a}")
     # keep what EuroScope saved into the profile (session, ATIS, keys), drop what we regenerate
     mine = {tuple(l.split("\t")[:2]) for l in o}
     kept = []
@@ -1700,7 +1717,8 @@ def prf_text(fir, asrs, twr=False, old=""):
                  or (k == ("LastSession", "server") and len(f) > 2 and f[2].strip() not in CAN_NAMES))
         # a recent file of the old layout, or of another sector package (an absolute path)
         moved = "\\ASRs\\" in l or (k[0] == "RecentFiles" and len(f) > 2 and re.match(r"[A-Za-z]:", f[2].strip()))
-        if l.strip() and k not in mine and k[0] not in ("Plugins", "ASRFastKeys") and not empty and not stale and not moved:
+        if (l.strip() and k not in mine and k[0] not in ("Plugins", "ASRFastKeys") and not empty and not stale
+                and not moved and not (recent and k[0] == "RecentFiles")):
             kept.append(l)
     # connect dialog defaults, only where EuroScope has not saved its own yet
     have = {tuple(l.split("\t")[:2]) for l in kept}

@@ -6,7 +6,7 @@
 
 1. 把整个目录放到路径里没有中文的位置，先关掉 EuroScope，双击一次根目录的 `reset.bat`。EuroScope 每次启动都会把 `ipaddr.txt` 改写成 VATSIM 的服务器列表（只剩 AUTOMATIC、SweatBox），`reset.bat` 会写回 CAN 的服务器，并把这个文件设成只读，ES 就改不了了。下载或 git 拉取都不会保留只读属性，所以重新下载后要再运行一次。
 2. 双击 `PRC\<FIR>\<FIR>.prf`（每个情报区只有这一个），插件会自动加载。
-3. ASR 按席位类型放在 `ACC`、`APP`、`TWR` 三个文件夹里，每个席位一个同名 ASR（`APP\ZBAA_APP.asr` 等），地面窗是 `TWR\<ICAO>_GND.asr`。塔台席位全部是 GR 扇区（Ground Radar display），文件名带 `_GR` 标注（`TWR\ZBAA_TWR_GR.asr`、`TWR\ZBAA_E_TWR_GR.asr`），地面标牌由 Ground Radar 插件画，显示机场 10 NM 内的航空器；右下角是五边视图：该机场在跑道对话框里勾选的进场跑道放在右边，左边是 15 NM 五边和每海里刻度，五边上的航空器标呼号、高度（十米）和地速（km/h），落本场的亮、其他的暗。地面上的航空器只在 GR 扇区和地面窗显示，区调、进近雷达屏幕上不显示（EuroScope 把地面慢速航空器当作应答机待机，雷达屏幕不显示待机目标）。`F1` + 数字是 9 个快捷键：主区调、主机场的 APP / TWR / 地面窗，然后是其他主扇区和机场 APP（主机场取席位最多的，如 ZBAA、ZGGG、ZSSS）；其余用 File → Open 打开。
+3. ASR 按席位类型放在 `ACC`、`APP`、`TWR` 三个文件夹里，每个席位一个同名 ASR（`APP\ZBAA_APP.asr` 等），地面窗是 `TWR\<ICAO>_GND.asr`。塔台席位全部是 GR 扇区（Ground Radar display），文件名带 `_GR` 标注（`TWR\ZBAA_TWR_GR.asr`、`TWR\ZBAA_E_TWR_GR.asr`），地面标牌由 Ground Radar 插件画，显示机场 10 NM 内的航空器；右下角是五边视图：该机场在跑道对话框里勾选的进场跑道放在右边，左边是 15 NM 五边和每海里刻度，五边上的航空器标呼号、高度（十米）和地速（km/h），落本场的亮、其他的暗。地面上的航空器只在 GR 扇区和地面窗显示，区调、进近雷达屏幕上不显示（EuroScope 把地面慢速航空器当作应答机待机，雷达屏幕不显示待机目标）。`F1` + 数字是 9 个快捷键：主区调、主机场的 APP / TWR / 地面窗，然后是其他主扇区和机场 APP（主机场取席位最多的，如 ZBAA、ZGGG、ZSSS）；顶栏的扇区选择（最近打开的 ASR）默认放好 9 个：本区的区域主扇（最多 4 个，不含数字分扇），然后是席位最多的几个机场的地面窗（例如 ZSHA 的 ZSSS、ZSPD、ZSAM、ZSJN、ZSQD），不用 File → Open；其余用 File → Open 打开。
 4. 连线：Connect，服务器下拉里只有 CAN 的四个 FSD 服务器（`ipaddr.txt`：CAN-Tokyo、CAN-Hangzhou、CAN-Beijing、CAN-HongKong，端口 6809，默认 CAN-Tokyo），不连 VATSIM。呼号下拉里是全部席位（`Data\Settings\Profile.txt`），选中后 INFO 行自动填好席位名称。
 
 ## 分扇管制
