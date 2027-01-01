@@ -11,3 +11,5 @@ PRC/Z???/SectorFileProviderDescriptor.txt
 PRC/Z???/euroscope_sector_providers.txt
 PRC/Z???/**/version.txt
 PRC/Z???/version.txt
+tools/metar/out/
+tools/metar/obj/

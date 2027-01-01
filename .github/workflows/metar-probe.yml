@@ -1,0 +1,19 @@
+name: METAR probe
+on:
+  push:
+    branches: [metar-plugin-probe]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools\metar\build.bat
+        shell: cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CANMetarProbe
+          path: tools/metar/out/CANMetarProbe.dll
+          if-no-files-found: error
