@@ -679,6 +679,7 @@ class Builder:
             for s in sroot})
         for tower, holder in holders.items():
             parent.setdefault(tower, holder)
+        parent.update(approach_parents({s.get("Name"): (s.get("Callsign"), []) for s in sroot}, parent))
         for tower, split in split_towers({s.get("Name"): (s.get("Callsign"), []) for s in sroot}, volumes).items():
             parent.setdefault(tower, split)
         for s in sroot:
@@ -1600,6 +1601,13 @@ def tower_volumes(sectors):
     return volumes, holders
 
 
+def approach_parents(sectors, parent):
+    """{split: main approach} for the approach splits vatSys gives no parent (ZUUU_V_APP)"""
+    main = {cs: n for n, (cs, _) in sectors.items()}
+    return {n: main[cs[:4] + "_APP"] for n, (cs, _) in sectors.items()
+            if re.fullmatch(r"[A-Z]{4}_\w+_APP", cs or "") and n not in parent and cs[:4] + "_APP" in main}
+
+
 def split_towers(sectors, volumes):
     """{tower: who takes over} for the towers split by runway (ZBAA_E_TWR): these have no volumes, so the
     airport's tower volume goes to the first of them while the main position is closed."""
@@ -1641,7 +1649,7 @@ def sector_order(lines):
 
     def rank(b):
         name = b[0].split(":")[1]
-        return 0 if "_TWR" in name else 1 if "_APP" in name or "_DEP" in name else 2
+        return 0 if "_TWR" in name else 2 if "_CTR" in name or "_FSS" in name else 1  # ZUUU_CX6: an approach's
 
     return rest + [l for b in sorted(sectors, key=lambda b: (rank(b), size(b))) for l in b]
 

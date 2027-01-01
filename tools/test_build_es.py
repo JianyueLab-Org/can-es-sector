@@ -62,6 +62,13 @@ class TowerVolumes(unittest.TestCase):
         self.assertEqual(build_es.split_towers(sectors, volumes), {"AAT": "AATE", "AATE": "AATW"})
 
 
+class ApproachSplits(unittest.TestCase):
+    def test_falls_to_the_main_approach_unless_it_has_a_parent(self):
+        sectors = {"CDA": ("ZUUU_APP", []), "FIS": ("ZUUU_V_APP", []), "BJA": ("ZBAA_APP", []),
+                   "DXA": ("ZBAA_AD_APP", []), "X": ("ZZZZ_E_APP", [])}
+        self.assertEqual(build_es.approach_parents(sectors, {"DXA": "BJAS"}), {"FIS": "CDA"})
+
+
 class AreaHandovers(unittest.TestCase):
     RING = [(40.0, 110.0), (42.0, 110.0), (42.0, 112.0), (40.0, 112.0)]
     EAST = [(40.0, 112.0), (42.0, 112.0), (42.0, 114.0), (40.0, 114.0)]
@@ -98,6 +105,11 @@ class SectorOrder(unittest.TestCase):
         out = build_es.sector_order(self.LINES)
         self.assertEqual([l.split(":")[1] for l in out if l.startswith("SECTOR:")],
                          ["ZBAA_TWR", "ZBAA_AA_APP", "ZBAA_APP_E", "ZBAA_E_CTR"])
+
+    def test_a_sector_named_after_no_position_comes_before_the_approach_around_it(self):
+        lines = [l.replace("ZBAA_AA_APP", "ZUUU_CX6") for l in self.LINES]
+        names = [l.split(":")[1] for l in build_es.sector_order(lines) if l.startswith("SECTOR:")]
+        self.assertEqual(names, ["ZBAA_TWR", "ZUUU_CX6", "ZBAA_APP_E", "ZBAA_E_CTR"])
 
     def test_nothing_is_lost_and_a_second_run_changes_nothing(self):
         out = build_es.sector_order(self.LINES)
