@@ -7,6 +7,7 @@ the exit point, exit time, XFL and next-point columns of the lists empty. Run af
 For each handover point of an airport: the fix is the first word, the level the first metric level
 (4500M -> 14800 ft). The "to" sector is the airport's APP sector at the fix (or just inside it, towards
 the airport), the "from" sector the non-APP / TWR sector just outside it, both covering that level.
+A handover between area sectors is taken when its text names both ("BJN>BJW1") and this FIR has them.
 Old COPX / FIR_COPX lines are replaced, so running it twice changes nothing.
 """
 import math
@@ -25,7 +26,9 @@ def val(h, d, m, s):
 
 
 def feet(metres):
-    """metric level -> the flight level flown for it (China RVSM table rounding), in feet"""
+    """metric level -> the flight level flown for it (China RVSM table), in feet"""
+    if 8900 <= metres <= 12500:   # 300 m apart from FL291 on, 1000 ft each
+        return 29100 + round((metres - 8900) / 300) * 1000
     return int(round(metres * 3.28084 / 100.0)) * 100
 
 
@@ -51,6 +54,8 @@ def parse_ese(text):
             f = l.split(":")
             sectors.append({"name": f[1], "lo": int(f[2]), "hi": int(f[3]), "borders": []})
             cur = None
+        elif l.startswith("OWNER:") and sectors:
+            sectors[-1]["owner"] = l.split(":")[1].strip()
         elif l.startswith("BORDER:") and sectors:
             sectors[-1]["borders"] = [b for b in l.split(":")[1:] if b]
             cur = None
@@ -73,6 +78,21 @@ def toward(p, q, nm):
     dy, dx = (q[0] - p[0]) * 60, (q[1] - p[1]) * 60 * k
     n = math.hypot(dx, dy) or 1
     return (p[0] + dy / n * nm / 60, p[1] + dx / n * nm / 60 / k)
+
+
+def named(sectors, p, ap, text):
+    """[(from, to, level)] of the handovers that name their sectors ("ARR BJN>BJW1 8100/8900M"), when both are
+    in this FIR: each one's part nearest to the fix, looked for outwards and towards the airport"""
+    out = []
+    for a, b, metres in re.findall(r"(\w+)>(\w+) (?:\d+/)?(\d{3,5})M\b", text):
+        lvl = feet(int(metres))
+        find = lambda who, sign: next((s for s in (
+            covering([x for x in sectors if x["owner"] == who], toward(p, ap, sign * d) if d else p, lvl, lambda n: True)
+            for d in (0, 3, 8, 15)) if s), None)
+        frm, to = find(a, -1), find(b, 1)
+        if frm and to and frm is not to:
+            out.append((frm, to, lvl))
+    return out
 
 
 def main():
@@ -112,7 +132,11 @@ def main():
                 own = lambda n, i=icao: n.startswith(i + "_APP")
                 to = next((t for want in (own, app) for t in (covering(sectors, toward(p, ap, d) if d else p, lvl, want)
                                                                for d in (0, 3, 8)) if t), None)
-                if not to:
+                if not to:   # between area sectors
+                    for frm, to, lvl in named(sectors, p, ap, text):
+                        if (fix, icao, frm["name"]) not in seen:
+                            seen.add((fix, icao, frm["name"]))
+                            out.append(f"COPX:*:*:{fix}:{icao}:*:{frm['name']}:{to['name']}:*:{lvl}:{fix}")
                     continue
                 unit = to["name"].split("_APP")[0] + "_APP"
                 other = lambda n, u=unit: not n.startswith(u) and "_TWR" not in n and "_GND" not in n
@@ -123,6 +147,9 @@ def main():
                 out.append(f"COPX:*:*:{fix}:{icao}:*:{frm['name']}:{to['name']}:*:{lvl}:{fix}")
         # COPX lines go into [AIRSPACE], before the first SECTORLINE
         i = next(k for k, l in enumerate(body) if l.startswith("SECTORLINE:"))
+        while i > 1 and not body[i - 1].strip() and not body[i - 2].strip():   # left by the lines replaced
+            i -= 1
+            del body[i]
         if out:
             body[i:i] = out + [""]
         ese.write_bytes(nl.join(body).encode(ENC))

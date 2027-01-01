@@ -6815,7 +6815,7 @@
       "airportConditionsBeforeFreeText": false,
       "notamsSeparator": ". ",
       "airportConditionsSeparator": ". ",
-      "frequency": 128450000,
+      "frequency": 126800000,
       "useDecimalTerminology": true,
       "randomizeAtisLetterOnConnect": false,
       "atisVoice": {

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import apply_copx
 import build_es
 
 
@@ -53,6 +54,32 @@ class TowerVolumes(unittest.TestCase):
     def test_split_tower_without_a_volume_stays_empty(self):
         sectors = {"AAT": ("ZBAA_TWR", ["ZBAA_TWR"]), "AATE": ("ZBAA_E_TWR", [])}
         self.assertEqual(build_es.tower_volumes(sectors), ({"AAT": ["ZBAA_TWR"], "AATE": []}, {}))
+
+    def test_main_tower_falls_to_its_splits(self):
+        sectors = {"AAT": ("ZBAA_TWR", ["ZBAA_TWR"]), "AATE": ("ZBAA_E_TWR", []), "AATW": ("ZBAA_W_TWR", []),
+                   "ADT": ("ZBAD_TWR", ["ZBAD_TWR"])}
+        volumes, _ = build_es.tower_volumes(sectors)
+        self.assertEqual(build_es.split_towers(sectors, volumes), {"AAT": "AATE", "AATE": "AATW"})
+
+
+class AreaHandovers(unittest.TestCase):
+    RING = [(40.0, 110.0), (42.0, 110.0), (42.0, 112.0), (40.0, 112.0)]
+    EAST = [(40.0, 112.0), (42.0, 112.0), (42.0, 114.0), (40.0, 114.0)]
+
+    def setUp(self):
+        self.sectors = [{"name": "ZBAA_N_CTR", "owner": "BJN", "lo": 0, "hi": 41100, "rings": [self.RING]},
+                        {"name": "ZBAA_W1_CTR", "owner": "BJW1", "lo": 0, "hi": 41100, "rings": [self.EAST]}]
+
+    def test_sectors_named_in_the_text(self):
+        got = apply_copx.named(self.sectors, (41.0, 112.0), (41.0, 116.0), "EMVEM ARR BJN>BJW1 8100/8900M")
+        self.assertEqual([(a["name"], b["name"], lvl) for a, b, lvl in got], [("ZBAA_N_CTR", "ZBAA_W1_CTR", 29100)])
+
+    def test_levels_follow_the_metric_table(self):
+        self.assertEqual([apply_copx.feet(m) for m in (3600, 6300, 8400, 8900, 9500, 12200)],
+                         [11800, 20700, 27600, 29100, 31100, 40100])
+
+    def test_a_sector_of_another_fir_is_left_out(self):
+        self.assertEqual(apply_copx.named(self.sectors, (41.0, 112.0), (41.0, 116.0), "ML ARR BJS1>WH 7800M"), [])
 
 
 class SectorOrder(unittest.TestCase):

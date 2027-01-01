@@ -726,15 +726,16 @@ static int tensOfMetres(int ft) {
         if (abs(ft - l[1] * 100) <= 100) return l[0] / 10;
     return (int)lround(ft * 0.3048 / 10);
 }
-static void fmtAlt(char* out, int ft, bool feet, int ta) {
-    if (feet) snprintf(out, 16, "%c%03d", ft >= ta ? 'F' : 'A', (int)lround(ft / 100.0));
+// level: a flight level, else an altitude on QNH
+static void fmtAlt(char* out, int ft, bool feet, bool level) {
+    if (feet) snprintf(out, 16, "%c%03d", level ? 'F' : 'A', (int)lround(ft / 100.0));
     else snprintf(out, 16, "%04d", tensOfMetres(ft));
 }
 // assigned: the controller's value, where 1 = cleared for approach, 2 = cleared for visual approach, 0 = none.
 // cleared: the flight plan's, which has neither clearance and is the final (cruise) altitude instead
 static void cflText(char* out, int assigned, int cleared, bool feet, int ta) {
     if (assigned == 1 || assigned == 2) snprintf(out, 16, "%s", assigned == 1 ? "ILS" : "VA");
-    else if (cleared > 2) fmtAlt(out, cleared, feet, ta);
+    else if (cleared > 2) fmtAlt(out, cleared, feet, cleared >= ta);
 }
 
 #ifndef JS_TEST
@@ -2135,6 +2136,8 @@ static LRESULT CALLBACK dlgProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DLG_TOGGLE: dlgToggle((HTREEITEM)lp); return 0;
     case WM_CLOSE: DestroyWindow(w); return 0;
     case WM_DESTROY:
+        // the checkbox images: the tree view leaves them to its owner
+        if (HIMAGELIST boxes = TreeView_SetImageList(g_dlgTree, nullptr, TVSIL_STATE)) ImageList_Destroy(boxes);
         g_dlg = g_dlgTree = g_dlgFilter = nullptr;
         g_dlgScreen = nullptr;
         g_dnodes.clear();
@@ -2247,7 +2250,7 @@ public:
             if (!who || !*who || !mine.count(cs) || dismissed.count(cs)) return;
             CController c = ControllerSelect(who);
             double f = c.IsValid() ? c.GetPrimaryFrequency() : 0;
-            if (f < 100 || f > 199.99) return;
+            if (f < 100 || f > 199.9) return;   // 199.980 / 199.998: no primary frequency
             snprintf(s, 16, "%.3f", f);
             *colourCode = TAG_COLOR_RGB_DEFINED;
             *rgb = RGB(250, 205, 137);
@@ -2279,7 +2282,7 @@ public:
         if (code == TI_ALT && rt.IsValid()) {
             CRadarTargetPositionData p = rt.GetPosition();
             int fl = p.GetFlightLevel();
-            fmtAlt(s, fl >= ta ? fl : p.GetPressureAltitude(), u.altFt, ta);
+            fmtAlt(s, fl >= ta ? fl : p.GetPressureAltitude(), u.altFt, fl >= ta);
         } else if (code == TI_CFL && fp.IsValid()) {
             cflText(s, fp.GetControllerAssignedData().GetClearedAltitude(), fp.GetClearedAltitude(), u.altFt, ta);
         } else if (code == TI_GS && rt.IsValid()) {

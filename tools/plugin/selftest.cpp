@@ -35,6 +35,9 @@ int main(int argc, char** argv) {
     assert(keyOf("ZBAA_E__CTR") == "ZBAA_E_CTR");
     int bj = idOf("ZBPE.BJ"), bje = idOf("ZBPE.BJE"), bje1 = idOf("ZBPE.BJE1");
     assert(bj >= 0 && bje >= 0 && bje1 >= 0 && g_sectors[bje1].parent == bje && g_sectors[bje].parent == bj);
+    // the main tower closed: the east one has its airspace
+    std::vector<Holder> twr = { { "ZBAA_E_TWR", "ZBAA_E_TWR", g_sectors[idOf("ZBPE.AATE")].khz, true } };
+    assert(owners(twr)[idOf("ZBPE.AAT")] == 0);
     // only ZBAA_CTR online: it covers its splits
     std::vector<Holder> hs = { { "ZBAA_CTR", "ZBAA_CTR", g_sectors[bj].khz, true } };
     auto o = owners(hs);
@@ -76,5 +79,11 @@ int main(int argc, char** argv) {
     assert(cfl(1, 32100, true) == "ILS");
     assert(cfl(8900, 8900, false) == "0270" && cfl(8900, 8900, true) == "A089");
     assert(cfl(0, 32100, false) == "0980" && cfl(0, 0, false) == "");
+    // below the transition altitude by flight level: an altitude, also when its number is above it
+    char alt[16];
+    fmtAlt(alt, 9960, true, false);
+    assert(std::string(alt) == "A100");
+    fmtAlt(alt, 32100, true, true);
+    assert(std::string(alt) == "F321");
     puts("ok");
 }

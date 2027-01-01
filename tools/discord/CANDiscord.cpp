@@ -294,7 +294,8 @@ public:
             p.callsign = me.IsValid() && me.GetCallsign() ? me.GetCallsign() : "";
             p.controller = me.IsValid() && me.IsController() && me.GetFacility() > 0;
             double f = me.IsValid() ? me.GetPrimaryFrequency() : 0;
-            if (f > 100 && f < 200 && f != 199.998) { char b[16]; snprintf(b, sizeof b, "%.3f", f); p.freq = b; }
+            if (f > 100 && f < 199.9) {   // 199.980 / 199.998: none selected
+                char b[16]; snprintf(b, sizeof b, "%.3f", f); p.freq = b; }
             if (++tick_ % 5 == 0 || tracked_ < 0) { tracked_ = countTracked(); inRange_ = countInRange(); }
             p.tracked = tracked_;
             p.inRange = inRange_;
