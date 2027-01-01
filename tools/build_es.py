@@ -1956,12 +1956,15 @@ ROWS = {
     # as the vatSys Labels.xml lines: ACID / LEVEL GS; ACID WTC / LEVEL VI CFL FRULES GS / RFL OPDATA;
     # Extended adds ADES ATYPE. (CALLSIGN 22, WTC 71/118, AFL 15, a 67, CFL 43/19, V 5, GS 40/114,
     # RFL 120/125, OP_TEXT 193, ADES 79, ATYP 69; the second code of a pair: unselected track)
+    # COPN/COPX 75, AHDG 54/167, ASP 47/169, ARC 56/171: on the detailed tag a click opens the direct, heading,
+    # speed and rate menus; the other tag shows what was assigned.
     # JurinasSector: SQERR the assigned code in yellow while the transponder shows another one (as the GR
     # labels' ASSR_E), NOTE the scratch pad (a click opens an edit box: a ground state word sets the
     # state, other text is the note; as the GR labels' RMK)
     "untagged": [[22, SQERR], [15, 114]],
-    "tagged": [[22, 118, SQERR], [15, 67, 19, 5, 114], [125, 193, NOTE]],
-    "detailed": [[22, 71, SQERR], [15, 67, 43, 5, 40], [79, 69], [120, 193, 194, 195, 278, NOTE]],
+    "tagged": [[22, 118, SQERR], [15, 67, 19, 5, 114], [125, 167, 169, 171, 193, NOTE]],
+    "detailed": [[22, 71, SQERR], [15, 67, 43, 5, 40], [79, 69], [75, 54, 47, 56],
+                 [120, 193, 194, 195, 278, NOTE]],
 }
 # TopSky items of the template's own lines that show what ROWS shows already: item in ROWS -> those items
 # (flight rules in the alert line; the assigned code on a mismatch; OP_TEXT under the manual alerts)

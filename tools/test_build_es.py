@@ -149,6 +149,15 @@ class TagContent(unittest.TestCase):
     def test_detailed_tag_keeps_every_part_of_the_text(self):
         self.assertLessEqual({(c, self.TOPSKY) for c in (193, 194, 195, 278)}, set(tag_types()["2"]))
 
+    def test_detailed_tag_opens_direct_heading_speed_and_rate(self):
+        for kind in ("2", "17", "19"):   # every detailed type
+            block = build_es.build_tags().split(f"TAGTYPE:{kind}:")[1].split("TAGTYPE:")[0]
+            clicks = {f[1]: f[5] for f in (l.split(":") for l in block.splitlines()) if f[0] == "TAGITEM" and f[7] == self.TOPSKY}
+            self.assertEqual([clicks.get(i) for i in ("75", "54", "47", "56")], ["45", "14", "15", "16"])
+
+    def test_tagged_label_shows_what_was_assigned(self):
+        self.assertLessEqual({(c, self.TOPSKY) for c in (167, 169, 171)}, set(tag_types()["1"]))
+
     def test_detailed_tag_keeps_the_code_menu(self):
         self.assertIn("TAGITEM:6::0:1:62:81:JurinasSector:0:1:TopSky plugin:TopSky plugin:1", build_es.build_tags())
 

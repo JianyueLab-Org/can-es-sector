@@ -66,6 +66,9 @@ TAGITEM:5::0:1:0:0:TopSky plugin:0:1:::1
 TAGITEM:3::0:1:0:0:JurinasSector:6:1:::1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:125::0:0:0:0:TopSky plugin:0:1:::1
+TAGITEM:167::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:169::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:171::0:1:0:0:TopSky plugin:0:1:::1
 TAGITEM:193::0:1:11:0:TopSky plugin:0:1:TopSky plugin::1
 TAGITEM:7::0:1:22:0:JurinasSector:0:1:JurinasSector::1
 TAGITEM:5::0:1:21:0:JurinasSector:0:1:JurinasSector::1
@@ -124,6 +127,11 @@ TAGITEM:3::0:1:97:52:JurinasSector:6:1:TopSky plugin:TopSky plugin:1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:79::0:0:0:0:TopSky plugin:0:1:::1
 TAGITEM:69::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:0::0:0:0:0::0:1:::1
+TAGITEM:75::0:0:45:39:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:54::0:1:14:82:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:47::0:1:15:83:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:56::0:1:16:0:TopSky plugin:0:1:TopSky plugin::1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:120::0:0:59:0:TopSky plugin:6:1:TopSky plugin::1
 TAGITEM:193::0:1:11:0:TopSky plugin:0:1:TopSky plugin::1
@@ -391,6 +399,9 @@ TAGITEM:5::0:1:0:0:TopSky plugin:0:1:::1
 TAGITEM:3::0:1:0:0:JurinasSector:6:1:::1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:125::0:0:0:0:TopSky plugin:0:1:::1
+TAGITEM:167::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:169::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:171::0:1:0:0:TopSky plugin:0:1:::1
 TAGITEM:193::0:1:11:0:TopSky plugin:0:1:TopSky plugin::1
 TAGITEM:7::0:1:22:0:JurinasSector:0:1:JurinasSector::1
 TAGITEM:5::0:1:21:0:JurinasSector:0:1:JurinasSector::1
@@ -449,6 +460,11 @@ TAGITEM:3::0:1:97:52:JurinasSector:6:1:TopSky plugin:TopSky plugin:1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:79::0:0:0:0:TopSky plugin:0:1:::1
 TAGITEM:69::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:0::0:0:0:0::0:1:::1
+TAGITEM:75::0:0:45:39:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:54::0:1:14:82:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:47::0:1:15:83:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:56::0:1:16:0:TopSky plugin:0:1:TopSky plugin::1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:120::0:0:59:0:TopSky plugin:6:1:TopSky plugin::1
 TAGITEM:193::0:1:11:0:TopSky plugin:0:1:TopSky plugin::1
@@ -567,6 +583,9 @@ TAGITEM:5::0:1:0:0:TopSky plugin:0:1:::1
 TAGITEM:3::0:1:0:0:JurinasSector:6:1:::1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:125::0:0:0:0:TopSky plugin:0:1:::1
+TAGITEM:167::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:169::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:171::0:1:0:0:TopSky plugin:0:1:::1
 TAGITEM:193::0:1:11:0:TopSky plugin:0:1:TopSky plugin::1
 TAGITEM:7::0:1:22:0:JurinasSector:0:1:JurinasSector::1
 TAGITEM:5::0:1:21:0:JurinasSector:0:1:JurinasSector::1
@@ -625,6 +644,11 @@ TAGITEM:3::0:1:97:52:JurinasSector:6:1:TopSky plugin:TopSky plugin:1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:79::0:0:0:0:TopSky plugin:0:1:::1
 TAGITEM:69::0:1:0:0:TopSky plugin:0:1:::1
+TAGITEM:0::0:0:0:0::0:1:::1
+TAGITEM:75::0:0:45:39:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:54::0:1:14:82:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:47::0:1:15:83:TopSky plugin:0:1:TopSky plugin:TopSky plugin:1
+TAGITEM:56::0:1:16:0:TopSky plugin:0:1:TopSky plugin::1
 TAGITEM:0::0:0:0:0::0:1:::1
 TAGITEM:120::0:0:59:0:TopSky plugin:6:1:TopSky plugin::1
 TAGITEM:193::0:1:11:0:TopSky plugin:0:1:TopSky plugin::1
