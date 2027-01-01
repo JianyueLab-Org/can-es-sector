@@ -258,6 +258,7 @@ class Sector:
         self.fir = fir
         self.colours = {}  # define name -> es colour
         self.vors, self.ndbs, self.fixes = {}, {}, {}
+        self.same_name = set()  # (name, pos): other places of a name in fixes (MP1 of ZPPP and of ZUCK)
         self.airports, self.runways = {}, []
         self.artcc = collections.defaultdict(list)  # section -> [(name, a, b)]
         self.airways = {"HIGH": collections.defaultdict(list), "LOW": collections.defaultdict(list)}
@@ -285,7 +286,14 @@ class Sector:
         elif kind == "APT":
             pass
         else:
+            old = self.fixes.get(name)
+            if old and dist_km(old, (lat, lon)) > 1:
+                self.same_name.add((name, old))
             self.fixes[name] = (lat, lon)
+
+    def fix_points(self):
+        """[(name, pos)] of every fix, each place of a name that several airports use"""
+        return sorted(self.same_name | set(self.fixes.items()))
 
 
 def lines_of(el):
@@ -456,15 +464,7 @@ class Builder:
             sec.airports[icao] = dict(pos=apt["pos"] if apt else pos, name=apt["name"] if apt else icao)
             if not apt:
                 continue
-            done = set()
-            for r in apt["rwys"]:
-                if r[0] in done:
-                    continue
-                opp = opposite(r[0])
-                o = next((x for x in apt["rwys"] if x[0] == opp), None)
-                if not o:
-                    continue
-                done |= {r[0], o[0]}
+            for r, o in runway_pairs(icao, apt["rwys"]):
                 sec.runways.append((r[0], o[0], r[3], o[3], (r[1], r[2]), (o[1], o[2]), icao, apt["name"]))
         sec.asr["AD 机场/机场"] += [f"Airports:{i}:symbol" for i in sorted(sec.airports)]
         sec.asr["AD 机场/机场代码 · 全部"] += [f"Airports:{i}:name" for i in sorted(sec.airports)]
@@ -674,11 +674,16 @@ class Builder:
             for child in (s.findtext("ResponsibleSectors") or "").split(","):
                 if child and child != s.get("Name"):
                     parent.setdefault(child, s.get("Name"))
+        volumes, holders = tower_volumes({
+            s.get("Name"): (s.get("Callsign"), [v.strip() for v in (s.findtext("Volumes") or "").split(",")])
+            for s in sroot})
+        for tower, holder in holders.items():
+            parent.setdefault(tower, holder)
         for s in sroot:
             name = s.get("Name")
             polys = []
-            for v in (s.findtext("Volumes") or "").split(","):
-                for bn in vols.get(v.strip(), []):
+            for v in volumes[name]:
+                for bn in vols.get(v, []):
                     pts = bounds.get(bn.strip())
                     if pts and len(pts) >= 3 and pts not in polys:
                         polys.append(pts)
@@ -698,8 +703,7 @@ class Builder:
             owners = [c for c in chain if c in staffed]
             if not owners:
                 continue
-            for v in (s.findtext("Volumes") or "").split(","):
-                v = v.strip()
+            for v in volumes[s.get("Name")]:
                 if v not in vols:
                     continue
                 borders = []
@@ -901,12 +905,12 @@ class Builder:
         o += ["", "[NDB]"]
         o += [f"{n} {f} {ll(p)}" for n, (p, f) in sorted(sec.ndbs.items())]
         o += ["", "[FIXES]"]
-        o += [f"{n} {ll(p)}" for n, p in sorted(sec.fixes.items()) if n not in sec.vors and n not in sec.ndbs]
+        o += [f"{n} {ll(p)}" for n, p in sec.fix_points() if n not in sec.vors and n not in sec.ndbs]
         # every NavData airway in BOX: EuroScope expands a flight plan's airways only from the sector file,
         # and the vatSys maps draw just the FIR's own. The sector file draws nothing (JurinasSector does),
         # so these add no lines on screen
-        have = {(n, ll(p)) for n, p in sec.fixes.items()} | {(n, ll(p)) for n, (p, _) in
-                                                              list(sec.vors.items()) + list(sec.ndbs.items())}
+        have = {(n, ll(p)) for n, p in sec.fix_points()} | {(n, ll(p)) for n, (p, _) in
+                                                             list(sec.vors.items()) + list(sec.ndbs.items())}
         route_fixes, route_awys = {}, collections.defaultdict(list)
         for n, chains in self.nav.airways.items():
             for chain in chains:
@@ -1549,6 +1553,40 @@ def opposite(r):
     return f"{n:02d}" + {"L": "R", "R": "L", "C": "C", "": ""}[m.group(2)]
 
 
+# NavData lists only the usable end of a one-way runway; EuroScope needs both.
+# (airport, usable end) -> (closed end, lat, lon, magnetic heading), from Little NavMap AIRAC 2612
+CLOSED_ENDS = {("ZUTF", "11"): ("29", 30.302210, 104.496552, 295)}
+
+
+def runway_pairs(icao, rwys):
+    """[(end, opposite end)] of an airport's NavData runway ends (name, lat, lon, heading, ...)"""
+    ends = {r[0]: r for r in rwys}
+    pairs, done = [], set()
+    for r in rwys:
+        o = ends.get(opposite(r[0])) or CLOSED_ENDS.get((icao, r[0]))
+        if o and r[0] not in done:
+            done |= {r[0], o[0]}
+            pairs.append((r, o))
+    return pairs
+
+
+def tower_volumes(sectors):
+    """{sector: volumes}, {tower: former holder} from {sector: (callsign, volumes)}. A tower without volumes
+    gets the one named after its callsign: vatSys files ZSCN_TWR under the approach."""
+    volumes = {n: [v for v in vs if v] for n, (_, vs) in sectors.items()}
+    holders = {}
+    for tower, (callsign, _) in sectors.items():
+        if volumes[tower] or not (callsign or "").endswith("_TWR"):
+            continue
+        for holder, vs in volumes.items():
+            if callsign in vs:
+                vs.remove(callsign)
+                volumes[tower] = [callsign]
+                holders[tower] = holder
+                break
+    return volumes, holders
+
+
 SHORT = {
     "地面 · 机坪": "GND apron", "地面 · 道肩": "GND shoulder", "地面 · 建筑": "GND building",
     "地面 · 跑道道面": "GND runway", "地面 · 滑行线": "GND taxiway", "地面 · 机位引导线": "GND parking",
@@ -1686,6 +1724,9 @@ def lists_text(src):
         if f[0] == "m_Column" and len(f) >= 11:
             if f[4] == "233" and f[8] == "TopSky plugin":  # NPT: JurinasSector's, from the extracted route
                 f[4], f[8] = "4", "JurinasSector"
+            # entry / exit point: the list items; 126 and 44 are the tag's COPN/COPX, either one by the track's state
+            if f[8] == "TopSky plugin" and (f[1], f[4]) in (("COPN", "126"), ("COPX", "44")):
+                f[4] = {"COPN": "10004", "COPX": "10005"}[f[1]]
             if f[1] == "COM" and f[5] == "0":  # COM: EuroScope's voice / receive / text menu on a click
                 f[5], f[9] = "32", ""
             if f[8] not in LIST_PLUGINS:
@@ -1853,8 +1894,11 @@ ROWS = {
     # state, other text is the note; as the GR labels' RMK)
     "untagged": [[22, SQERR], [15, 114]],
     "tagged": [[22, 118, SQERR], [15, 67, 19, 5, 114], [125, 193, NOTE]],
-    "detailed": [[22, 71, SQERR], [15, 67, 43, 5, 40], [79, 69], [120, 193, NOTE]],
+    "detailed": [[22, 71, SQERR], [15, 67, 43, 5, 40], [79, 69], [120, 193, 194, 195, 278, NOTE]],
 }
+# TopSky items of the template's own lines that show what ROWS shows already: item in ROWS -> those items
+# (flight rules in the alert line; the assigned code on a mismatch; OP_TEXT under the manual alerts)
+SAME_AS = {5: {5, 199}, SQERR: {259}, 193: {193}, 194: {194}, 195: {195}, 278: {278}}
 ROW1_EXTRA = {"tagged": [261], "detailed": [261]}
 XFREQ = -5  # JurinasSector: frequency of the controller handed off to
 # TopSky AFL, CFL, GS -> the JurinasSector items showing them in the units picked per aircraft
@@ -1890,8 +1934,9 @@ def build_tags():
     def item(code, first, bold=False):
         if code == XFREQ:  # JurinasSector item 5, left click = its function 21 (clear)
             return f"TAGITEM:5::0:{0 if first else 1}:21:0:JurinasSector:0:1:JurinasSector::1"
-        if code == SQERR:
-            return f"TAGITEM:6::0:{0 if first else 1}:0:0:JurinasSector:0:1:::1"
+        if code == SQERR:  # JurinasSector item 6; on the detailed tag with the clicks of the TopSky item it replaces
+            lf, rf, lp, rp = funcs[259] if level == "detailed" else ("0", "0", "", "")
+            return f"TAGITEM:6::0:{0 if first else 1}:{lf}:{rf}:JurinasSector:0:1:{lp}:{rp}:1"
         if code == NOTE:  # JurinasSector item 7, left click = its function 22 (edit box)
             return f"TAGITEM:7::0:{0 if first else 1}:22:0:JurinasSector:0:1:JurinasSector::1"
         lf, rf, lp, rp = funcs.get(code, ("0", "0", "", ""))
@@ -1909,9 +1954,10 @@ def build_tags():
         if level is None:
             out += [head] + items
             continue
-        row1 = items[:codes.index(0)]
+        shown = set().union(*(SAME_AS.get(c, ()) for row in ROWS[level] for c in row))
+        row1 = [l for l, c in zip(items[:codes.index(0)], codes) if c not in shown]
         tail_at = next((i for i, l in enumerate(items) if l.split(":")[1] == "33" and l.split(":")[7] == ""), len(items))
-        tail = items[tail_at:]
+        tail = [l for l, c in zip(items[tail_at:], codes[tail_at:]) if c not in shown]
         body = row1 + [item(c, False) for c in ROW1_EXTRA.get(level, [])]
         for row in ROWS[level]:
             body.append(newline)

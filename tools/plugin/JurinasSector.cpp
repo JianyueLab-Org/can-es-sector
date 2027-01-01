@@ -690,6 +690,33 @@ static std::vector<int> owners(const std::vector<Holder>& hs) {
     return own;
 }
 
+// China metric RVSM levels (m) and the flight levels flown for them (100 ft), as in TopSkyAirspace LEVELS
+static const int METRIC_LEVELS[][2] = {
+    {600, 20}, {900, 30}, {1200, 39}, {1500, 49}, {1800, 59}, {2100, 69}, {2400, 79}, {2700, 89},
+    {3000, 98}, {3300, 108}, {3600, 118}, {3900, 128}, {4200, 138}, {4500, 148}, {4800, 157},
+    {5100, 167}, {5400, 177}, {5700, 187}, {6000, 197}, {6300, 207}, {6600, 217}, {6900, 226},
+    {7200, 236}, {7500, 246}, {7800, 256}, {8100, 266}, {8400, 276}, {8900, 291}, {9200, 301},
+    {9500, 311}, {9800, 321}, {10100, 331}, {10400, 341}, {10700, 351}, {11000, 361}, {11300, 371},
+    {11600, 381}, {11900, 391}, {12200, 401}, {12500, 411}, {13100, 430}, {13700, 449}, {14300, 469},
+    {14900, 489}, {15500, 509}, {16100, 528}};
+
+// feet -> tens of metres; on (within 100 ft of) a metric level's flight level, that level's metres
+static int tensOfMetres(int ft) {
+    for (auto& l : METRIC_LEVELS)
+        if (abs(ft - l[1] * 100) <= 100) return l[0] / 10;
+    return (int)lround(ft * 0.3048 / 10);
+}
+static void fmtAlt(char* out, int ft, bool feet, int ta) {
+    if (feet) snprintf(out, 16, "%c%03d", ft >= ta ? 'F' : 'A', (int)lround(ft / 100.0));
+    else snprintf(out, 16, "%04d", tensOfMetres(ft));
+}
+// assigned: the controller's value, where 1 = cleared for approach, 2 = cleared for visual approach, 0 = none.
+// cleared: the flight plan's, which has neither clearance and is the final (cruise) altitude instead
+static void cflText(char* out, int assigned, int cleared, bool feet, int ta) {
+    if (assigned == 1 || assigned == 2) snprintf(out, 16, "%s", assigned == 1 ? "ILS" : "VA");
+    else if (cleared > 2) fmtAlt(out, cleared, feet, ta);
+}
+
 #ifndef JS_TEST
 // ------------------------------------------------------------------ CAN server list
 // (zoom at the mouse: EuroScope's own m_ZoomCenterUnderMouse, Data/Settings/General.txt)
@@ -2174,27 +2201,6 @@ static const char* groundWord(const std::string& in) {
 }
 struct Units { bool altFt = false, spdKt = false; };
 
-// China metric RVSM levels (m) and the flight levels flown for them (100 ft), as in TopSkyAirspace LEVELS
-static const int METRIC_LEVELS[][2] = {
-    {600, 20}, {900, 30}, {1200, 39}, {1500, 49}, {1800, 59}, {2100, 69}, {2400, 79}, {2700, 89},
-    {3000, 98}, {3300, 108}, {3600, 118}, {3900, 128}, {4200, 138}, {4500, 148}, {4800, 157},
-    {5100, 167}, {5400, 177}, {5700, 187}, {6000, 197}, {6300, 207}, {6600, 217}, {6900, 226},
-    {7200, 236}, {7500, 246}, {7800, 256}, {8100, 266}, {8400, 276}, {8900, 291}, {9200, 301},
-    {9500, 311}, {9800, 321}, {10100, 331}, {10400, 341}, {10700, 351}, {11000, 361}, {11300, 371},
-    {11600, 381}, {11900, 391}, {12200, 401}, {12500, 411}, {13100, 430}, {13700, 449}, {14300, 469},
-    {14900, 489}, {15500, 509}, {16100, 528}};
-
-// feet -> tens of metres; on (within 100 ft of) a metric level's flight level, that level's metres
-static int tensOfMetres(int ft) {
-    for (auto& l : METRIC_LEVELS)
-        if (abs(ft - l[1] * 100) <= 100) return l[0] / 10;
-    return (int)lround(ft * 0.3048 / 10);
-}
-static void fmtAlt(char* out, int ft, bool feet, int ta) {
-    if (feet) snprintf(out, 16, "%c%03d", ft >= ta ? 'F' : 'A', (int)lround(ft / 100.0));
-    else snprintf(out, 16, "%04d", tensOfMetres(ft));
-}
-
 // ------------------------------------------------------------------ plugin
 class Plugin : public CPlugIn {
 public:
@@ -2256,10 +2262,7 @@ public:
             int fl = p.GetFlightLevel();
             fmtAlt(s, fl >= ta ? fl : p.GetPressureAltitude(), u.altFt, ta);
         } else if (code == TI_CFL && fp.IsValid()) {
-            int c = fp.GetClearedAltitude();
-            if (c == 1) strcpy_s(s, 16, "ILS");
-            else if (c == 2) strcpy_s(s, 16, "VA");
-            else if (c > 2) fmtAlt(s, c, u.altFt, ta);
+            cflText(s, fp.GetControllerAssignedData().GetClearedAltitude(), fp.GetClearedAltitude(), u.altFt, ta);
         } else if (code == TI_GS && rt.IsValid()) {
             int kt = rt.GetGS();
             if (u.spdKt) snprintf(s, 16, "N%03d", kt);

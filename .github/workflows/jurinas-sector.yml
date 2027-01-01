@@ -1,0 +1,31 @@
+name: JurinasSector
+on:
+  push:
+    branches: [fix-sector-data]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generator tests
+        run: python -X utf8 -m unittest discover -s tools
+      - name: Plugin self-check
+        shell: cmd
+        working-directory: tools\plugin
+        run: |
+          for /f "usebackq delims=" %%i in (`call "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars32.bat"
+          cl /nologo /EHsc /utf-8 /DJS_TEST selftest.cpp /link EuroScopePlugInDll.lib gdiplus.lib user32.lib gdi32.lib comctl32.lib || exit /b 1
+          selftest.exe ..\..\Data\Plugins\JurinasSector\
+      - name: Build
+        shell: cmd
+        run: |
+          del Data\Plugins\JurinasSector\JurinasSector.dll
+          call tools\plugin\build.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JurinasSector
+          path: Data/Plugins/JurinasSector/JurinasSector.dll
+          if-no-files-found: error

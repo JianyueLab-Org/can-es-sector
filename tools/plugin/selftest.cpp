@@ -1,5 +1,5 @@
 // Self-check of the data loaders and the vatSys coverage rule, without EuroScope:
-//   cl /EHsc /utf-8 /DJS_TEST selftest.cpp gdiplus.lib && selftest.exe <dir of the ground folder>
+//   cl /EHsc /utf-8 /DJS_TEST selftest.cpp EuroScopePlugInDll.lib gdiplus.lib user32.lib gdi32.lib comctl32.lib && selftest.exe <dir of the ground folder>
 #include "JurinasSector.cpp"
 #include <cassert>
 int idOf(const char* id) { for (int i = 0; i < (int)g_sectors.size(); i++) if (g_sectors[i].id == id) return i; return -1; }
@@ -43,5 +43,11 @@ int main(int argc, char** argv) {
     hs.push_back({ "ZBAA_E_CTR", "ZBAA_E_CTR", g_sectors[bje].khz, false });
     o = owners(hs);
     assert(o[bje] == 1 && o[bje1] == 1 && o[idOf("ZBPE.BJN1")] == 0);
+    // CFL item: an approach clearance, else the level (EuroScope gives the final one when none is assigned)
+    auto cfl = [](int assigned, int cleared, bool feet) { char s[16] = ""; cflText(s, assigned, cleared, feet, 9850); return std::string(s); };
+    assert(cfl(1, 32100, false) == "ILS" && cfl(2, 32100, false) == "VA");
+    assert(cfl(1, 32100, true) == "ILS");
+    assert(cfl(8900, 8900, false) == "0270" && cfl(8900, 8900, true) == "A089");
+    assert(cfl(0, 32100, false) == "0980" && cfl(0, 0, false) == "");
     puts("ok");
 }
