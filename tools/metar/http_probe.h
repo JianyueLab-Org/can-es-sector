@@ -210,7 +210,7 @@ inline int swapAll(bool install) {
     std::vector<HMODULE> modules(1024);
     DWORD bytes = 0;
     if (!EnumProcessModules(GetCurrentProcess(), modules.data(), (DWORD)(modules.size() * sizeof(HMODULE)), &bytes)) return 0;
-    modules.resize((std::min)(modules.size(), bytes / sizeof(HMODULE)));
+    modules.resize((std::min)(modules.size(), (size_t)bytes / sizeof(HMODULE)));
     int n = 0;
     for (HMODULE m : modules) {
         HMODULE held;   // keeps the module loaded while its table is walked
