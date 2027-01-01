@@ -49,6 +49,7 @@ static ULONGLONG stopTime(int answers, int wanted, std::vector<std::string>& fra
 }
 
 int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     std::vector<std::string> a, b, c;
     ULONGLONG t = stopTime(99, 2, a);
     printf("Discord answers: stopped in %llu ms, %u frames\n", t, (unsigned)a.size());

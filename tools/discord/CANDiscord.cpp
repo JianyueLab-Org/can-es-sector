@@ -251,7 +251,7 @@ private:
             Presence p;
             {
                 std::unique_lock<std::mutex> l(m_);
-                cv_.wait_for(l, std::chrono::seconds(2));
+                if (!stop_) cv_.wait_for(l, std::chrono::seconds(2));   // set while the pipe was busy: no notify to wait for
                 if (stop_) break;
                 p = want_;
             }
