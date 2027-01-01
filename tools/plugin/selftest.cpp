@@ -43,6 +43,33 @@ int main(int argc, char** argv) {
     hs.push_back({ "ZBAA_E_CTR", "ZBAA_E_CTR", g_sectors[bje].khz, false });
     o = owners(hs);
     assert(o[bje] == 1 && o[bje1] == 1 && o[idOf("ZBPE.BJN1")] == 0);
+    // a ground position on the frequency of another area's sector holds nothing
+    int xas = idOf("ZLHW.XAS");
+    std::vector<Holder> gnd = { { "ZLXY_CTR", "ZLXY_CTR", g_sectors[idOf("ZLHW.XA")].khz, true },
+                                { "ZLLL_GND", "ZLLL_GND", g_sectors[xas].khz, false } };
+    assert(owners(gnd)[xas] == 0);
+    gnd.push_back({ "ZLXY_S_CTR", "ZLXY_S_CTR", g_sectors[xas].khz, false });
+    assert(owners(gnd)[xas] == 2);
+    // a limit for "10L,10R" holds for either runway
+    loadAlts(d + "alts.txt");
+    std::set<std::string> rw;
+    for (auto& a : g_alts["ZULS DUM10A UGOVA"]) rw.insert(a.first);
+    assert(rw == (std::set<std::string>{ "10L", "10R" }));
+    // one outline drawn in both directions (Qingdao and its high sector) stays filled
+    G::GdiplusStartupInput in;
+    G::GdiplusStartup(&g_gdip, &in, nullptr);
+    {
+        G::GraphicsPath path(G::FillModeWinding);
+        for (const char* id : { "ZSHA.QD", "ZSHA.QDH" })
+            for (auto& poly : g_sectors[idOf(id)].polys) {
+                std::vector<G::PointF> pts;
+                for (auto& q : poly) pts.push_back(G::PointF((float)q.lon * 10, (float)q.lat * -10));
+                oneWay(pts);
+                path.AddPolygon(pts.data(), (INT)pts.size());
+            }
+        assert(path.IsVisible(1215.0f, -365.0f));
+    }
+    G::GdiplusShutdown(g_gdip);
     // CFL item: an approach clearance, else the level (EuroScope gives the final one when none is assigned)
     auto cfl = [](int assigned, int cleared, bool feet) { char s[16] = ""; cflText(s, assigned, cleared, feet, 9850); return std::string(s); };
     assert(cfl(1, 32100, false) == "ILS" && cfl(2, 32100, false) == "VA");

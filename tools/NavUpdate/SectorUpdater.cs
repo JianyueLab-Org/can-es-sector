@@ -190,7 +190,13 @@ public sealed class SectorUpdater(XPlaneData xp, Encoding enc)
             {
                 if (done.Contains(r.Name)) continue;
                 var o = rw.FirstOrDefault(x => x.Name == Opposite(r.Name));
-                if (o is null) continue;
+                if (o is null)
+                {
+                    // a one-way runway: the data has only its usable end, the sector file needs both
+                    var old = oldRwy.GetValueOrDefault(icao)?.Find(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)[..2].Contains(r.Name));
+                    if (old is not null) newRwy.Add(old);
+                    continue;
+                }
                 done.Add(r.Name); done.Add(o.Name);
                 var (h1, h2) = oldHdg.TryGetValue((icao, r.Name, o.Name), out var h)
                     ? h : (Heading(r.Threshold, o.Threshold, magvar), Heading(o.Threshold, r.Threshold, magvar));

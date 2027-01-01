@@ -55,6 +55,31 @@ class TowerVolumes(unittest.TestCase):
         self.assertEqual(build_es.tower_volumes(sectors), ({"AAT": ["ZBAA_TWR"], "AATE": []}, {}))
 
 
+class SectorOrder(unittest.TestCase):
+    """EuroScope takes the first sector of the file that holds the aircraft: small ones come first."""
+    LINES = ["COPX:*:*:AVBOX:ZBAA:*:ZBAA_E_CTR:ZBAA_APP:*:17700:AVBOX", "",
+             "SECTORLINE:BIG", "COORD:N040.00.00.000:E110.00.00.000", "COORD:N042.00.00.000:E110.00.00.000",
+             "COORD:N042.00.00.000:E113.00.00.000", "COORD:N040.00.00.000:E110.00.00.000", "",
+             "SECTOR:ZBAA_E_CTR:0:41100", "OWNER:BJE", "BORDER:BIG", "",
+             "SECTORLINE:SMALL", "COORD:N040.00.00.000:E110.00.00.000", "COORD:N041.00.00.000:E110.00.00.000",
+             "COORD:N041.00.00.000:E111.00.00.000", "COORD:N040.00.00.000:E110.00.00.000", "",
+             "SECTOR:ZBAA_APP_E:0:9000", "OWNER:BJA", "BORDER:BIG", "",
+             "SECTOR:ZBAA_AA_APP:0:9000", "OWNER:SDA", "BORDER:SMALL", "",
+             "SECTOR:ZBAA_TWR:0:2000", "OWNER:AAT", "BORDER:SMALL", ""]
+
+    def test_tower_then_approach_then_area_smaller_first(self):
+        out = build_es.sector_order(self.LINES)
+        self.assertEqual([l.split(":")[1] for l in out if l.startswith("SECTOR:")],
+                         ["ZBAA_TWR", "ZBAA_AA_APP", "ZBAA_APP_E", "ZBAA_E_CTR"])
+
+    def test_nothing_is_lost_and_a_second_run_changes_nothing(self):
+        out = build_es.sector_order(self.LINES)
+        self.assertEqual(sorted(out), sorted(self.LINES))
+        self.assertEqual(out[0], self.LINES[0])
+        self.assertEqual(out[out.index("SECTOR:ZBAA_TWR:0:2000") + 1], "OWNER:AAT")
+        self.assertEqual(build_es.sector_order(out), out)
+
+
 def tag_types():
     types = collections.OrderedDict()
     for l in build_es.build_tags().splitlines():

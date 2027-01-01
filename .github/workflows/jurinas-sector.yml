@@ -1,4 +1,4 @@
-name: JurinasSector
+name: Plugins
 on:
   push:
     branches: [fix-sector-data]
@@ -12,20 +12,26 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generator tests
         run: python -X utf8 -m unittest discover -s tools
-      - name: Plugin self-check
+      - name: Plugin self-checks
         shell: cmd
-        working-directory: tools\plugin
         run: |
           for /f "usebackq delims=" %%i in (`call "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars32.bat"
+          cd tools\plugin
           cl /nologo /EHsc /utf-8 /DJS_TEST selftest.cpp /link EuroScopePlugInDll.lib gdiplus.lib user32.lib gdi32.lib comctl32.lib || exit /b 1
-          selftest.exe ..\..\Data\Plugins\JurinasSector\
+          selftest.exe ..\..\Data\Plugins\JurinasSector\ || exit /b 1
+          cd ..\discord
+          cl /nologo /EHsc /utf-8 /std:c++17 /DCD_TEST selftest.cpp /link user32.lib || exit /b 1
+          selftest.exe || exit /b 1
       - name: Build
         shell: cmd
         run: |
-          del Data\Plugins\JurinasSector\JurinasSector.dll
-          call tools\plugin\build.bat
+          del Data\Plugins\JurinasSector\JurinasSector.dll Data\Plugins\CANDiscord\CANDiscord.dll
+          call tools\plugin\build.bat || exit /b 1
+          call tools\discord\build.bat || exit /b 1
       - uses: actions/upload-artifact@v4
         with:
-          name: JurinasSector
-          path: Data/Plugins/JurinasSector/JurinasSector.dll
+          name: CAN-plugins
+          path: |
+            Data/Plugins/JurinasSector/JurinasSector.dll
+            Data/Plugins/CANDiscord/CANDiscord.dll
           if-no-files-found: error

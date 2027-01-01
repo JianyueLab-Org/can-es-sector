@@ -136,7 +136,9 @@ static std::string activityJson(const Config& c, const Presence& p) {
 // frame: int32 opcode (0 handshake, 1 frame, 2 close), int32 length, JSON payload (little-endian)
 class DiscordIpc {
 public:
-    ~DiscordIpc() { close(); }
+    // stop: an event that ends a wait for Discord at once
+    explicit DiscordIpc(HANDLE stop) : stop_(stop), done_(CreateEventA(nullptr, TRUE, FALSE, nullptr)) {}
+    ~DiscordIpc() { close(); CloseHandle(done_); }
     bool connected() const { return pipe_ != INVALID_HANDLE_VALUE; }
 
     bool open(const std::string& clientId) {
@@ -144,7 +146,7 @@ public:
         for (int i = 0; i < 10 && pipe_ == INVALID_HANDLE_VALUE; i++) {
             char name[64];
             snprintf(name, sizeof name, "\\\\.\\pipe\\discord-ipc-%d", i);
-            pipe_ = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            pipe_ = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
         }
         if (pipe_ == INVALID_HANDLE_VALUE) return false;
         if (!send(0, "{\"v\":1,\"client_id\":" + jstr(clientId) + "}") || !receive()) { close(); return false; }
@@ -159,6 +161,13 @@ public:
         if (!send(1, msg) || !receive()) { close(); return false; }
         return true;
     }
+    // clears the activity while the plugin stops: the stop event is set by then, Discord gets a moment
+    void clearAndClose() {
+        stop_ = nullptr;
+        timeout_ = 300;
+        setActivity("null");
+        close();
+    }
     void close() {
         if (pipe_ != INVALID_HANDLE_VALUE) { CloseHandle(pipe_); pipe_ = INVALID_HANDLE_VALUE; }
     }
@@ -167,15 +176,29 @@ private:
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
     unsigned long nonce_ = 0;
 
+    HANDLE stop_, done_;
+    DWORD timeout_ = 5000;   // for each read or write: a frozen Discord keeps its pipe open and never answers
+
+    bool transfer(bool write, void* p, DWORD n, DWORD& moved) {
+        OVERLAPPED o = {};
+        o.hEvent = done_;
+        moved = 0;
+        if (!(write ? WriteFile(pipe_, p, n, nullptr, &o) : ReadFile(pipe_, p, n, nullptr, &o))
+            && GetLastError() != ERROR_IO_PENDING) return false;
+        HANDLE events[] = { done_, stop_ };
+        bool finished = WaitForMultipleObjects(stop_ ? 2 : 1, events, FALSE, timeout_) == WAIT_OBJECT_0;
+        if (!finished) CancelIoEx(pipe_, &o);
+        return GetOverlappedResult(pipe_, &o, &moved, TRUE) && finished;   // waits until the buffer is free again
+    }
     bool writeAll(const void* p, DWORD n) {
-        DWORD w = 0;
-        return WriteFile(pipe_, p, n, &w, nullptr) && w == n;
+        DWORD w;
+        return transfer(true, (void*)p, n, w) && w == n;
     }
     bool readAll(void* p, DWORD n) {
         char* c = (char*)p;
         while (n) {
-            DWORD r = 0;
-            if (!ReadFile(pipe_, c, n, &r, nullptr) || r == 0) return false;
+            DWORD r;
+            if (!transfer(false, c, n, r) || r == 0) return false;
             c += r; n -= r;
         }
         return true;
@@ -197,11 +220,13 @@ private:
 // ------------------------------------------------------------------ worker thread
 class Worker {
 public:
-    explicit Worker(Config c) : cfg_(std::move(c)), thread_([this] { run(); }) {}
+    explicit Worker(Config c) : cfg_(std::move(c)), stopEvent_(CreateEventA(nullptr, TRUE, FALSE, nullptr)), thread_([this] { run(); }) {}
     ~Worker() {
         { std::lock_guard<std::mutex> l(m_); stop_ = true; }
+        SetEvent(stopEvent_);
         cv_.notify_all();
         if (thread_.joinable()) thread_.join();
+        CloseHandle(stopEvent_);
     }
     void post(const Presence& p) {
         { std::lock_guard<std::mutex> l(m_); if (p == want_) return; want_ = p; }
@@ -214,10 +239,11 @@ private:
     std::condition_variable cv_;
     Presence want_;
     bool stop_ = false;
+    HANDLE stopEvent_;
     std::thread thread_;   // last: starts after the members above exist
 
     void run() {
-        DiscordIpc ipc;
+        DiscordIpc ipc(stopEvent_);
         Presence shown;
         bool known = false;          // whether `shown` is what Discord has
         ULONGLONG nextTry = 0;
@@ -238,10 +264,11 @@ private:
             if (ipc.setActivity(p.on ? activityJson(cfg_, p) : "null")) { shown = p; known = true; }
             else nextTry = GetTickCount64() + 5000;
         }
-        if (ipc.connected()) ipc.setActivity("null");
+        if (ipc.connected()) ipc.clearAndClose();
     }
 };
 
+#ifndef CD_TEST
 // ------------------------------------------------------------------ plugin
 class Plugin : public CPlugIn {
 public:
@@ -328,3 +355,4 @@ void __declspec(dllexport) EuroScopePlugInExit(void) {
     delete g_plugin;   // the worker clears the presence and stops
     g_plugin = nullptr;
 }
+#endif  // CD_TEST

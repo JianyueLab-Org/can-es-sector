@@ -55,6 +55,7 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 #include <functional>
@@ -510,6 +511,12 @@ static FirMap* loadMap(const std::string& fir) {
     return p;
 }
 
+// 0 area, 1 approach, 2 tower; -1 a position that has no airspace (ground, delivery, apron...)
+static int layerOf(const std::string& key) {
+    std::string type = key.substr(key.rfind('_') + 1);
+    return type == "CTR" || type == "FSS" ? 0 : type == "APP" || type == "DEP" ? 1 : type == "TWR" ? 2 : -1;
+}
+
 static void loadSectors(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     std::string l;
@@ -525,9 +532,7 @@ static void loadSectors(const std::string& path) {
             s.key = keyOf(s.callsign);
             s.prefix = s.key.substr(0, s.key.find('_'));
             s.khz = (int)lround(atof(t[3].c_str()) * 1000);
-            const std::string& k = s.key;
-            auto ends = [&](const char* x) { size_t n = strlen(x); return k.size() >= n && k.compare(k.size() - n, n, x) == 0; };
-            s.layer = ends("_CTR") || ends("_FSS") ? 0 : ends("_TWR") ? 2 : 1;
+            s.layer = layerOf(s.key);
             g_sectors.push_back(s);
             parents.push_back(t[4]);
         } else if (t[0] == "B" && t.size() >= 2 && !g_sectors.empty()) {
@@ -609,8 +614,10 @@ static void loadAlts(const std::string& path) {
         if (!l.empty() && l.back() == '\r') l.pop_back();
         auto t = split(l, '\t');
         if (t.size() < 6 || t[0] != "C") continue;
-        g_alts[t[1] + " " + t[2] + " " + t[4]].push_back({ t[3], widen(t[5]) });
-        g_altsFix[t[1] + " " + t[4]].push_back({ t[3], widen(t[5]) });
+        for (auto& rwy : split(t[3], ',')) {   // "10L,10R": the limit of either
+            g_alts[t[1] + " " + t[2] + " " + t[4]].push_back({ rwy, widen(t[5]) });
+            g_altsFix[t[1] + " " + t[4]].push_back({ rwy, widen(t[5]) });
+        }
         g_altStars.insert(t[1] + " " + t[2]);
     }
 }
@@ -662,6 +669,16 @@ static G::Color col(const char* name, G::Color def) {
 // shows its jurisdiction
 static G::Color ownFill() { return col("OwnFill", G::Color(56, 255, 255, 255)); }
 
+// one orientation, so overlapping polygons do not cancel in a winding fill
+static void oneWay(std::vector<G::PointF>& poly) {
+    double a = 0;
+    for (size_t k = 0; k < poly.size(); k++) {
+        const auto& p = poly[k]; const auto& r = poly[(k + 1) % poly.size()];
+        a += (double)p.X * r.Y - (double)r.X * p.Y;
+    }
+    if (a < 0) std::reverse(poly.begin(), poly.end());
+}
+
 static bool usableKhz(int k) { return k >= 118000 && k < 137000 && k != 199998; }
 
 // sector index -> holder index (or -1)
@@ -677,7 +694,10 @@ static std::vector<int> owners(const std::vector<Holder>& hs) {
             std::string pre = hs[h].key.substr(0, hs[h].key.find('_'));
             for (int i : same) if (g_sectors[i].prefix == pre) pref.push_back(i);
         }
-        for (int i : (pref.empty() ? same : pref)) if (seated[i] < 0 || hs[h].me) seated[i] = h;
+        // a callsign of another prefix: only a sector of its own kind
+        if (pref.empty())
+            for (int i : same) if (g_sectors[i].layer == layerOf(hs[h].key)) pref.push_back(i);
+        for (int i : pref) if (seated[i] < 0 || hs[h].me) seated[i] = h;
     }
     std::vector<int> own(g_sectors.size(), -1);
     for (int i = 0; i < (int)g_sectors.size(); i++) {
@@ -783,8 +803,9 @@ static LRESULT CALLBACK msgHook(int code, WPARAM w, LPARAM l) {
 
 // ------------------------------------------------------------------ screen
 class Screen;
-static std::vector<Screen*> g_screens;   // open radar screens (the final view's mouse handling)
+static Screen* g_shown = nullptr;        // the screen drawn last: an ASR left open behind it is not on the display
 static Screen* g_finDrag = nullptr;      // the screen whose final view is being dragged (right button)
+static bool g_finMiddle = false;         // the final view took the middle button down: it takes the up too
 static void dlgOpen(Screen* s);       // the Display Settings window (after the Screen class)
 static void dlgUpdate(Screen* s, bool rebuild);
 static void dlgClosed(Screen* s);
@@ -796,7 +817,7 @@ public:
     std::string finalIcao;           // tower screens: the airport of the final approach view
     std::set<std::string> on;        // ids of the open map layers
     const bool isGround;
-    explicit Screen(bool g) : sectors(!g), ground(true), stars(!g), isGround(g) { g_screens.push_back(this); }
+    explicit Screen(bool g) : sectors(!g), ground(true), stars(!g), isGround(g) {}
 
     void OnAsrContentLoaded(bool) override {
         // defaults first: what an ASR does not say must not come over from the one shown before
@@ -834,7 +855,7 @@ public:
     }
     void OnAsrContentToBeClosed() override {
         dlgClosed(this);
-        g_screens.erase(std::remove(g_screens.begin(), g_screens.end(), this), g_screens.end());
+        if (g_shown == this) g_shown = nullptr;
         if (g_finDrag == this) { g_finDrag = nullptr; ReleaseCapture(); }
         delete this;
     }
@@ -929,7 +950,7 @@ public:
     std::string finSig;                             // the runway ends shown: a change refits the view
     G::RectF finBox;                                // where the view was drawn last (client pixels)
     RECT finArea{};                                 // the radar area it was drawn in
-    DWORD finDrawn = 0;                             // when (0: not shown)
+    bool finDrawn = false;
     G::PointF finCentre() const { return G::PointF(finBox.X + finBox.Width / 2, finBox.Y + finBox.Height / 2 + 8); }
 
     bool finHit(HWND w, POINT c) const {
@@ -955,15 +976,14 @@ public:
     void finReset() { finPanX = finPanY = 0; finZoom = 1; RequestRefresh(); }
 
     void drawFinal(G::Graphics& g, Type& type, const RECT& r) {
-        finDrawn = 0;
+        finDrawn = false;
         if (finalIcao.empty()) return;
         const float W = 380, H = 210, M = 10;
         if (r.right - r.left < W * 2 || r.bottom - r.top < H * 2) return;   // a small window: no room
         G::RectF box(r.right - W - M, r.bottom - H - M, W, H);
         finBox = box;
         finArea = r;
-        finDrawn = GetTickCount();
-        if (!finDrawn) finDrawn = 1;
+        finDrawn = true;
         const G::Color INK = col("LabelText", G::Color(255, 240, 240, 240)), DIM(255, 150, 150, 150);
         G::SolidBrush bg(col("LabelPlate", G::Color(215, 38, 38, 38)));
         G::Pen edge(col("ButtonEdge", G::Color(255, 127, 127, 127)), 1.0f);
@@ -1323,6 +1343,7 @@ public:
     }
 
     void OnRefresh(HDC hdc, int phase) override {
+        g_shown = this;
         // Everything is drawn into EuroScope's background bitmap, which it keeps until the view or the
         // map content changes. The other phases only look (once a second) whether the live content
         // shown there - who holds which sector, the active airports and runways - has changed.
@@ -1596,13 +1617,7 @@ public:
                 if (it.kind == 'F') {
                     clipPolygon(buf, clip);
                     if (buf.size() < 3) continue;
-                    // one orientation, so overlapping pieces of one colour do not cancel in the winding fill
-                    double a = 0;
-                    for (size_t k = 0; k < buf.size(); k++) {
-                        const auto& p = buf[k]; const auto& r = buf[(k + 1) % buf.size()];
-                        a += (double)p.X * r.Y - (double)r.X * p.Y;
-                    }
-                    if (a < 0) std::reverse(buf.begin(), buf.end());
+                    oneWay(buf);
                     batch.AddPolygon(buf.data(), (INT)buf.size());
                 } else {
                     clipLines(buf, clip, batch);
@@ -1865,6 +1880,7 @@ public:
                 for (auto& q : poly) pts.push_back(px(q.lat, q.lon));
                 clipPolygon(pts, view);   // big areas stay cheap
                 if (pts.size() < 3) continue;
+                oneWay(pts);
                 path.StartFigure();
                 path.AddPolygon(pts.data(), (INT)pts.size());
                 any = true;
@@ -1900,6 +1916,10 @@ static bool finalMouse(MSG* m) {
         k != WM_MOUSEWHEEL && k != WM_MBUTTONDOWN && k != WM_MBUTTONUP && k != WM_MBUTTONDBLCLK) return false;
     POINT sp = { (short)LOWORD(m->lParam), (short)HIWORD(m->lParam) };
     if (k != WM_MOUSEWHEEL) ClientToScreen(m->hwnd, &sp);   // the wheel comes in screen pixels
+    if (g_finDrag && k == WM_MOUSEMOVE && !(m->wParam & MK_RBUTTON)) {   // released where no message came from
+        g_finDrag = nullptr;
+        ReleaseCapture();
+    }
     if (g_finDrag) {
         if (k == WM_MOUSEMOVE) {
             g_finDrag->finPan((float)(sp.x - g_finLast.x), (float)(sp.y - g_finLast.y));
@@ -1908,19 +1928,18 @@ static bool finalMouse(MSG* m) {
         }
         if (k == WM_RBUTTONUP) { g_finDrag = nullptr; ReleaseCapture(); return true; }
     }
-    if (k == WM_MOUSEMOVE) return false;
+    if (k == WM_MBUTTONUP) return std::exchange(g_finMiddle, false);
+    if (k == WM_MOUSEMOVE || k == WM_RBUTTONUP) return false;   // a button pressed elsewhere is EuroScope's to release
     HWND w = WindowFromPoint(sp);
     DWORD pid = 0;
     if (!w || (GetWindowThreadProcessId(w, &pid), pid != GetCurrentProcessId())) return false;
     POINT c = sp;
     ScreenToClient(w, &c);
-    Screen* s = nullptr;
-    for (Screen* x : g_screens)
-        if (x->finHit(w, c) && (!s || x->finDrawn > s->finDrawn)) s = x;
-    if (!s) return false;
+    Screen* s = g_shown;
+    if (!s || !s->finHit(w, c)) return false;
     if (k == WM_RBUTTONDOWN || k == WM_RBUTTONDBLCLK) { g_finDrag = s; g_finLast = sp; SetCapture(w); }
     else if (k == WM_MOUSEWHEEL) s->finWheel(c, GET_WHEEL_DELTA_WPARAM(m->wParam) / (double)WHEEL_DELTA);
-    else if (k == WM_MBUTTONDOWN) s->finReset();
+    else { g_finMiddle = true; s->finReset(); }   // middle button down, or its double click
     return true;   // EuroScope does not see it (its own pan, zoom and right-click menus stay put)
 }
 
